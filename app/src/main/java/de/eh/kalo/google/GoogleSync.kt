@@ -7,6 +7,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import de.eh.kalo.data.AppPrefs
+import de.eh.kalo.data.EventInstance
 import de.eh.kalo.data.SyncMode
 import de.eh.kalo.widget.WidgetRenderer
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,7 +17,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * Holt bei Weg 1 regelmäßig alle Kalender und Termine von Google in den [GoogleCache].
+ * Holt bei Weg 1 regelmäßig Kalender und Termine von Google in den [GoogleCache] – nach dem ersten
+ * Mal nur noch die Änderungen.
  * Google kann Apps ohne eigenen Server nicht aktiv benachrichtigen – deshalb wird abgefragt:
  * beim Öffnen der App, per Sync-Knopf und im Hintergrund etwa alle 30 Minuten.
  */
@@ -37,15 +39,59 @@ object GoogleSync {
     fun window(today: LocalDate = LocalDate.now()): Pair<LocalDate, LocalDate> =
         today.minusMonths(3).withDayOfMonth(1) to today.plusMonths(15).withDayOfMonth(1).minusDays(1)
 
-    /** Vollständiger Abgleich (blockierend). Gibt die Zahl der Termine zurück. */
+    /**
+     * Abgleich (blockierend). Gibt die Zahl der Termine zurück.
+     *
+     * Je Kalender wird, wenn möglich, nur nach Änderungen seit dem letzten Abgleich gefragt
+     * (Google-`syncToken`). Voll geladen wird ein Kalender, wenn es noch keinen Token gibt, der Token
+     * abgelaufen ist (410 Gone), der Kalender neu ist bzw. seine Farbe geändert hat oder sich das
+     * Zeitfenster (Monatswechsel) verschoben hat.
+     */
     fun syncBlocking(context: Context): Int = synchronized(lock) {
         val api = GoogleCalendarApi(context)
         val (from, to) = window()
+        val old = GoogleCache.get(context)
+        val sameWindow = old != null && old.from == from && old.to == to
         val calendars = api.listCalendars()
-        val events = calendars.flatMap { api.listInstances(it, from, to.plusDays(1)) }
-        GoogleCache.put(context, GoogleCache.Snapshot(from, to, calendars, events))
+        val events = mutableListOf<EventInstance>()
+        val tokens = mutableMapOf<String, String>()
+
+        for (cal in calendars) {
+            var token = old?.syncTokens?.get(cal.id)
+            val before = old?.calendars?.firstOrNull { it.id == cal.id }
+            if (old != null && sameWindow && token != null && before != null && before.color == cal.color) {
+                val changes = try {
+                    api.listChanges(cal, token)
+                } catch (e: GoogleCalendarApi.ApiError) {
+                    if (e.code != 410) throw e
+                    null // Token abgelaufen → unten voll laden
+                }
+                if (changes != null) {
+                    val (list, newToken) = changes
+                    events += GoogleChanges.apply(
+                        events = old.events.filter { it.calendarId == cal.id },
+                        calendarId = cal.id,
+                        changes = list,
+                        from = from,
+                        to = to,
+                        fetchSeries = { id -> api.listSeriesInstances(cal, id, from, to.plusDays(1)) },
+                    )
+                    newToken?.let { tokens[cal.id] = it }
+                    continue
+                }
+                token = null
+            }
+            // Voller Abgleich dieses Kalenders. Den Token vorher holen: Was sich danach ändert,
+            // kommt beim nächsten Mal (doppelt Gemeldetes schadet nicht).
+            if (token == null) token = api.fetchSyncToken(cal)
+            events += api.listInstances(cal, from, to.plusDays(1))
+            token?.let { tokens[cal.id] = it }
+        }
+
+        val changed = old == null || old.calendars != calendars || old.events.toSet() != events.toSet()
+        GoogleCache.put(context, GoogleCache.Snapshot(from, to, calendars, events, tokens))
         AppPrefs.setLastGoogleSync(context, System.currentTimeMillis())
-        notifyChanged(context)
+        if (changed || !sameWindow) notifyChanged(context)
         events.size
     }
 

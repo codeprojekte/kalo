@@ -149,6 +149,87 @@ class GoogleCalendarApi(private val context: Context, initialToken: String? = nu
         return result
     }
 
+    // ---------------- Inkrementeller Abgleich (syncToken) ----------------
+
+    /**
+     * Holt einen Start-Token für den inkrementellen Abgleich. Google gibt ihn nur für Abfragen ohne
+     * Zeitfenster heraus; deshalb werden alle Seiten durchgeblättert, aber dank `fields` ohne Termindaten.
+     */
+    fun fetchSyncToken(cal: CalendarInfo): String? {
+        var page: String? = null
+        do {
+            val q = mutableMapOf(
+                "singleEvents" to "false",
+                "showDeleted" to "false",
+                "maxResults" to "2500",
+                "fields" to "nextPageToken,nextSyncToken",
+            )
+            page?.let { q["pageToken"] = it }
+            val json = call("GET", "/calendars/${enc(cal.id)}/events", q) ?: return null
+            json.optString("nextSyncToken").ifBlank { null }?.let { return it }
+            page = json.optString("nextPageToken").ifBlank { null }
+        } while (page != null)
+        return null
+    }
+
+    /**
+     * Alle Änderungen seit [syncToken] und der neue Token. Ist der Token abgelaufen, wirft Google
+     * 410 Gone ([ApiError] mit `code == 410`) – dann ist ein voller Abgleich nötig.
+     */
+    fun listChanges(cal: CalendarInfo, syncToken: String): Pair<List<GoogleChanges.Change>, String?> {
+        val result = mutableListOf<GoogleChanges.Change>()
+        var page: String? = null
+        do {
+            val q = mutableMapOf(
+                "singleEvents" to "false",
+                "maxResults" to "2500",
+                "syncToken" to syncToken,
+                "fields" to "nextPageToken,nextSyncToken,items($EVENT_FIELDS)",
+            )
+            page?.let { q["pageToken"] = it }
+            val json = call("GET", "/calendars/${enc(cal.id)}/events", q) ?: break
+            val items = json.optJSONArray("items") ?: JSONArray()
+            for (i in 0 until items.length()) {
+                val e = items.getJSONObject(i)
+                result += GoogleChanges.Change(
+                    id = e.getString("id"),
+                    recurringEventId = e.optString("recurringEventId").ifBlank { null },
+                    isSeriesMaster = e.has("recurrence"),
+                    cancelled = e.optString("status") == "cancelled",
+                    instance = parseInstance(cal, e),
+                )
+            }
+            json.optString("nextSyncToken").ifBlank { null }?.let { return result to it }
+            page = json.optString("nextPageToken").ifBlank { null }
+        } while (page != null)
+        return result to null
+    }
+
+    /** Alle Vorkommen einer Serie im Zeitfenster; leer, wenn es die Serie nicht mehr gibt. */
+    fun listSeriesInstances(cal: CalendarInfo, seriesId: String, from: LocalDate, toExclusive: LocalDate): List<EventInstance> {
+        val result = mutableListOf<EventInstance>()
+        var page: String? = null
+        do {
+            val q = mutableMapOf(
+                "showDeleted" to "false",
+                "maxResults" to "2500",
+                "timeMin" to from.minusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toString(),
+                "timeMax" to toExclusive.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toString(),
+                "fields" to "nextPageToken,items($EVENT_FIELDS)",
+            )
+            page?.let { q["pageToken"] = it }
+            val json = try {
+                call("GET", "/calendars/${enc(cal.id)}/events/${enc(seriesId)}/instances", q)
+            } catch (e: ApiError) {
+                if (e.code == 404 || e.code == 410) return emptyList() else throw e
+            } ?: break
+            val items = json.optJSONArray("items") ?: JSONArray()
+            for (i in 0 until items.length()) parseInstance(cal, items.getJSONObject(i))?.let { result += it }
+            page = json.optString("nextPageToken").ifBlank { null }
+        } while (page != null)
+        return result
+    }
+
     fun getEvent(calendarId: String, eventId: String): JSONObject =
         call("GET", "/calendars/${enc(calendarId)}/events/${enc(eventId)}") ?: throw ApiError(404, "Termin nicht gefunden")
 
@@ -170,6 +251,10 @@ class GoogleCalendarApi(private val context: Context, initialToken: String? = nu
     companion object {
         private const val BASE = "https://www.googleapis.com/calendar/v3"
         private const val DEFAULT_COLOR = 0xFF039BE5.toInt()
+
+        /** Felder, die [parseInstance] und der Abgleich brauchen – spart Datenvolumen. */
+        private const val EVENT_FIELDS =
+            "id,status,summary,start,end,colorId,location,htmlLink,recurringEventId,recurrence,attendees(self,responseStatus)"
 
         /** Termin-Farben von Google (colorId 1–11). */
         private val EVENT_COLORS = mapOf(
