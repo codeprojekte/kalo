@@ -38,7 +38,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
+import de.eh.kalo.data.AppPrefs
 import de.eh.kalo.data.SyncMode
+import de.eh.kalo.data.title
+import de.eh.kalo.widget.WidgetRenderer
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -67,6 +81,10 @@ fun SettingsScreen(vm: CalendarViewModel) {
         val groups = vm.calendars.groupBy { it.accountName }
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
             item { SyncSection(vm) }
+            item {
+                HorizontalDivider(Modifier.padding(vertical = 16.dp))
+                WidgetSection()
+            }
             item {
                 HorizontalDivider(Modifier.padding(vertical = 16.dp))
                 SectionTitle("Angezeigte Kalender")
@@ -220,5 +238,53 @@ private fun ModeOption(selected: Boolean, enabled: Boolean, title: String, text:
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+@Composable
+private fun WidgetSection() {
+    val context = LocalContext.current
+    var opacity by remember { mutableIntStateOf(AppPrefs.widgetOpacity(context)) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle("Widget")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Hintergrund-Deckkraft")
+            Text("$opacity %", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Slider(
+            value = opacity.toFloat(),
+            onValueChange = { opacity = (it / 5f).toInt() * 5 },
+            onValueChangeFinished = {
+                AppPrefs.setWidgetOpacity(context, opacity)
+                WidgetRenderer.updateAll(context)
+            },
+            valueRange = 0f..100f,
+            steps = 19,
+        )
+        // Vorschau: Widget-Hintergrund über einem bunten „Hintergrundbild“.
+        val shape = RoundedCornerShape(20.dp)
+        val base = if (isSystemInDarkTheme()) Color(0xFF202124) else Color.White
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .background(Brush.linearGradient(listOf(Color(0xFF3F51B5), Color(0xFF00897B), Color(0xFFF9A825))), shape),
+        ) {
+            Box(
+                Modifier
+                    .padding(12.dp)
+                    .fillMaxSize()
+                    .background(base.copy(alpha = opacity / 100f), shape)
+                    .border(1.dp, Color.White.copy(alpha = 0.2f), shape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(java.time.YearMonth.now().title(), color = if (isSystemInDarkTheme()) Color.White else Color(0xFF202124))
+            }
+        }
+        Text(
+            "Gilt für alle Kalo-Widgets auf dem Startbildschirm.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

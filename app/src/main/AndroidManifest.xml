@@ -29,6 +29,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Vom Zahnrad im Widget geöffnet; eigene Task, damit die App nicht mit aufgeht. -->
+        <activity
+            android:name=".widget.WidgetSettingsActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Kalo.WidgetSettings" />
+
         <receiver
             android:name=".widget.MonthWidgetProvider"
             android:exported="true"

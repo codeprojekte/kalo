@@ -51,6 +51,7 @@ object WidgetRenderer {
 
         val rv = RemoteViews(pkg, R.layout.widget_month)
         rv.setTextViewText(R.id.widget_title, month.title())
+        rv.setInt(R.id.widget_bg, "setImageAlpha", AppPrefs.widgetOpacity(context) * 255 / 100)
         rv.setViewVisibility(R.id.widget_hint, if (permitted) View.GONE else View.VISIBLE)
         if (!permitted) {
             rv.setTextViewText(
@@ -63,6 +64,7 @@ object WidgetRenderer {
         rv.setOnClickPendingIntent(R.id.btn_prev, actionIntent(context, widgetId, MonthWidgetProvider.ACTION_PREV))
         rv.setOnClickPendingIntent(R.id.btn_next, actionIntent(context, widgetId, MonthWidgetProvider.ACTION_NEXT))
         rv.setOnClickPendingIntent(R.id.btn_today, actionIntent(context, widgetId, MonthWidgetProvider.ACTION_TODAY))
+        rv.setOnClickPendingIntent(R.id.btn_settings, settingsIntent(context))
         val openMonth = openAppIntent(context, if (month == YearMonth.from(today)) today else month.atDay(1))
         rv.setOnClickPendingIntent(R.id.widget_title, openMonth)
         rv.setOnClickPendingIntent(R.id.widget_hint, openMonth)
@@ -100,6 +102,24 @@ object WidgetRenderer {
             }
         }
         mgr.updateAppWidget(widgetId, rv)
+    }
+
+    /** Ändert nur die Hintergrund-Deckkraft aller Widgets – schnell genug für den Regler beim Ziehen. */
+    fun updateOpacityAll(context: Context) {
+        val mgr = AppWidgetManager.getInstance(context)
+        val ids = mgr.getAppWidgetIds(ComponentName(context, MonthWidgetProvider::class.java))
+        if (ids.isEmpty()) return
+        val rv = RemoteViews(context.packageName, R.layout.widget_month)
+        rv.setInt(R.id.widget_bg, "setImageAlpha", AppPrefs.widgetOpacity(context) * 255 / 100)
+        mgr.partiallyUpdateAppWidget(ids, rv)
+    }
+
+    private fun settingsIntent(context: Context): PendingIntent {
+        val intent = Intent(context, WidgetSettingsActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        return PendingIntent.getActivity(
+            context, 1, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 
     private fun actionIntent(context: Context, widgetId: Int, action: String): PendingIntent {
