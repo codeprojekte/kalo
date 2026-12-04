@@ -33,17 +33,18 @@ class GoogleApiSourceTest {
         assertEquals("Weihnachtsfeier", body.getString("summary"))
         assertEquals("Köln", body.getString("location"))
         val start = body.getJSONObject("start")
-        assertEquals("2026-12-18T19:00+01:00", start.getString("dateTime"))
+        assertEquals("2026-12-18T19:00:00+01:00", start.getString("dateTime"))
         assertEquals("Europe/Berlin", start.getString("timeZone"))
-        assertTrue(start.isNull("date"))
-        assertEquals("2026-12-19T01:30+01:00", body.getJSONObject("end").getString("dateTime"))
+        // Kein "date": null – das lehnt Google bei neuen Terminen und Serien ab.
+        assertFalse(start.has("date"))
+        assertEquals("2026-12-19T01:30:00+01:00", body.getJSONObject("end").getString("dateTime"))
     }
 
     @Test fun sommerzeit() {
         val f = form(allDay = false).copy(startDate = LocalDate.of(2026, 7, 1), endDate = LocalDate.of(2026, 7, 1),
             endTime = LocalTime.of(20, 0))
         val body = GoogleApiSource.eventBody(f, berlin)
-        assertEquals("2026-07-01T19:00+02:00", body.getJSONObject("start").getString("dateTime"))
+        assertEquals("2026-07-01T19:00:00+02:00", body.getJSONObject("start").getString("dateTime"))
     }
 
     @Test fun ganztaegigMitExklusivemEnde() {
@@ -51,10 +52,10 @@ class GoogleApiSourceTest {
         val start = body.getJSONObject("start")
         val end = body.getJSONObject("end")
         assertEquals("2026-12-18", start.getString("date"))
-        assertTrue(start.isNull("dateTime"))
+        assertFalse(start.has("dateTime"))
         // letzter Tag ist der 19., Google erwartet den Tag danach
         assertEquals("2026-12-20", end.getString("date"))
-        assertTrue(end.isNull("dateTime"))
+        assertFalse(end.has("dateTime"))
     }
 
     @Test fun erinnerung() {
@@ -92,5 +93,33 @@ class GoogleApiSourceTest {
     @Test fun loeschenEinzeltermin() {
         val rest = GoogleApiSource.withoutEvent(listOf(ev("a"), ev("b")), "c", "a")
         assertEquals(listOf("b"), rest.map { it.eventId })
+    }
+
+    @Test fun wechselZuGanztaegigLeertDieUhrzeit() {
+        val body = GoogleApiSource.eventBody(form(allDay = true), berlin, switchesType = true)
+        val start = body.getJSONObject("start")
+        assertEquals("2026-12-18", start.getString("date"))
+        assertTrue(start.has("dateTime") && start.isNull("dateTime"))
+    }
+
+    @Test fun wechselZuUhrzeitLeertDasDatum() {
+        val start = GoogleApiSource.eventBody(form(allDay = false), berlin, switchesType = true).getJSONObject("start")
+        assertEquals("2026-12-18T19:00:00+01:00", start.getString("dateTime"))
+        assertTrue(start.has("date") && start.isNull("date"))
+    }
+
+    @Test fun nurTextOhneZeiten() {
+        val body = GoogleApiSource.eventBody(form(allDay = false), berlin, start = null)
+        assertFalse(body.has("start"))
+        assertFalse(body.has("end"))
+        assertEquals("Weihnachtsfeier", body.getString("summary"))
+    }
+
+    @Test fun verschobenerBeginnBehaeltDauer() {
+        // Serie "alle ändern": Beginn kommt von außen, die Dauer (6,5 h) aus dem Formular.
+        val start = java.time.LocalDateTime.of(2026, 11, 6, 19, 0).atZone(berlin).toInstant().toEpochMilli()
+        val body = GoogleApiSource.eventBody(form(allDay = false), berlin, start = start)
+        assertEquals("2026-11-06T19:00:00+01:00", body.getJSONObject("start").getString("dateTime"))
+        assertEquals("2026-11-07T01:30:00+01:00", body.getJSONObject("end").getString("dateTime"))
     }
 }

@@ -119,4 +119,13 @@ class GoogleCalendarApiTest {
         assertEquals(Instant.parse("2026-12-24T17:00:00Z").toEpochMilli() to false, GoogleCalendarApi.endOf(e))
         assertNull(GoogleCalendarApi.startOf(JSONObject("{}")))
     }
+
+    @Test fun fehlertextMitDetails() {
+        val body = """{"error":{"code":400,"message":"Bad Request","errors":[{"domain":"global","reason":"invalid","message":"Invalid start time."}]}}"""
+        assertEquals("Bad Request (invalid: Invalid start time.)", GoogleCalendarApi.errorMessage(body))
+        val same = """{"error":{"code":400,"message":"Bad Request","errors":[{"reason":"badRequest","message":"Bad Request"}]}}"""
+        assertEquals("Bad Request (badRequest)", GoogleCalendarApi.errorMessage(same))
+        assertEquals("Not Found", GoogleCalendarApi.errorMessage("""{"error":{"message":"Not Found"}}"""))
+        assertEquals(null, GoogleCalendarApi.errorMessage("kein JSON"))
+    }
 }

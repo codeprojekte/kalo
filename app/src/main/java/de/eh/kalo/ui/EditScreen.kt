@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -36,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -56,9 +59,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import de.eh.kalo.data.CalendarInfo
 import de.eh.kalo.data.GERMAN
+import de.eh.kalo.data.RecurrenceScope
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -85,10 +90,12 @@ private enum class Pick { START_DATE, START_TIME, END_DATE, END_TIME }
 @Composable
 fun EditScreen(vm: CalendarViewModel) {
     val form = vm.form ?: return
-    val readOnly = form.recurring
+    val series = form.recurring
     val context = LocalContext.current
     var pick by remember { mutableStateOf<Pick?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    /** Bei Serien: Auswahl, welche Wiederholungen gespeichert werden. */
+    var askSaveScope by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm.message) {
         vm.message?.let {
@@ -104,7 +111,7 @@ fun EditScreen(vm: CalendarViewModel) {
                     Text(
                         when {
                             form.id == null -> "Neuer Termin"
-                            readOnly -> "Serientermin"
+                            series -> "Serientermin bearbeiten"
                             else -> "Termin bearbeiten"
                         },
                     )
@@ -116,7 +123,7 @@ fun EditScreen(vm: CalendarViewModel) {
                     if (form.id != null) {
                         IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Löschen") }
                     }
-                    if (!readOnly) TextButton(onClick = vm::saveForm) { Text("Speichern") }
+                    TextButton(onClick = { if (series) askSaveScope = true else vm.saveForm() }) { Text("Speichern") }
                 },
             )
         },
@@ -131,12 +138,13 @@ fun EditScreen(vm: CalendarViewModel) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (readOnly) {
+            if (series) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "Das ist ein wiederkehrender Termin. Serien kann die App bisher nur anzeigen und " +
-                                "komplett löschen – zum Bearbeiten öffne ihn im Google Kalender.",
+                            "Das ist ein wiederkehrender Termin. Beim Speichern oder Löschen wählst du, ob es nur " +
+                                "für diesen Termin, auch für die folgenden oder für alle gilt. Die Wiederholung " +
+                                "selbst (z. B. wöchentlich) änderst du im Google Kalender.",
                         )
                         OutlinedButton(onClick = {
                             val link = form.webLink
@@ -164,7 +172,6 @@ fun EditScreen(vm: CalendarViewModel) {
                 onValueChange = { v -> vm.updateForm { it.copy(title = v) } },
                 label = { Text("Titel") },
                 singleLine = true,
-                readOnly = readOnly,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -172,18 +179,17 @@ fun EditScreen(vm: CalendarViewModel) {
                 Text("Ganztägig", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Switch(
                     checked = form.allDay,
-                    enabled = !readOnly,
                     onCheckedChange = { v -> vm.updateForm { it.copy(allDay = v) } },
                 )
             }
 
             DateTimeRow(
                 label = "Beginn", date = form.startDate, time = form.startTime, showTime = !form.allDay,
-                enabled = !readOnly, onDate = { pick = Pick.START_DATE }, onTime = { pick = Pick.START_TIME },
+                onDate = { pick = Pick.START_DATE }, onTime = { pick = Pick.START_TIME },
             )
             DateTimeRow(
                 label = "Ende", date = form.endDate, time = form.endTime, showTime = !form.allDay,
-                enabled = !readOnly, onDate = { pick = Pick.END_DATE }, onTime = { pick = Pick.END_TIME },
+                onDate = { pick = Pick.END_DATE }, onTime = { pick = Pick.END_TIME },
             )
 
             HorizontalDivider()
@@ -200,7 +206,6 @@ fun EditScreen(vm: CalendarViewModel) {
                 label = "Erinnerung",
                 options = reminderOptions,
                 selected = form.reminderMinutes,
-                enabled = !readOnly,
                 onSelect = { m -> vm.updateForm { it.copy(reminderMinutes = m) } },
             )
 
@@ -209,7 +214,6 @@ fun EditScreen(vm: CalendarViewModel) {
                 onValueChange = { v -> vm.updateForm { it.copy(location = v) } },
                 label = { Text("Ort") },
                 singleLine = true,
-                readOnly = readOnly,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
@@ -217,7 +221,6 @@ fun EditScreen(vm: CalendarViewModel) {
                 onValueChange = { v -> vm.updateForm { it.copy(description = v) } },
                 label = { Text("Beschreibung") },
                 minLines = 3,
-                readOnly = readOnly,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.size(24.dp))
@@ -232,36 +235,81 @@ fun EditScreen(vm: CalendarViewModel) {
         null -> Unit
     }
 
-    if (confirmDelete) {
+    if (confirmDelete && series) {
+        ScopeDialog(
+            title = "Serientermin löschen",
+            confirm = "Löschen",
+            onDismiss = { confirmDelete = false },
+            onConfirm = { scope -> confirmDelete = false; vm.deleteForm(scope) },
+        )
+    } else if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text(if (readOnly) "Ganze Serie löschen?" else "Termin löschen?") },
-            text = {
-                Text(
-                    if (readOnly) "Alle Wiederholungen dieses Termins werden gelöscht – auch im Google Kalender."
-                    else "Der Termin wird auch im Google Kalender gelöscht.",
-                )
-            },
+            title = { Text("Termin löschen?") },
+            text = { Text("Der Termin wird auch im Google Kalender gelöscht.") },
             confirmButton = {
                 TextButton(onClick = { confirmDelete = false; vm.deleteForm() }) { Text("Löschen") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Abbrechen") } },
         )
     }
+
+    if (askSaveScope) {
+        ScopeDialog(
+            title = "Serientermin speichern",
+            confirm = "Speichern",
+            onDismiss = { askSaveScope = false },
+            onConfirm = { scope -> askSaveScope = false; vm.saveForm(scope) },
+        )
+    }
+}
+
+private val scopeOptions = listOf(
+    RecurrenceScope.THIS to "Nur dieser Termin",
+    RecurrenceScope.FOLLOWING to "Dieser und alle folgenden",
+    RecurrenceScope.ALL to "Alle Termine der Serie",
+)
+
+/** Fragt wie der Google Kalender, welche Wiederholungen einer Serie betroffen sind. */
+@Composable
+private fun ScopeDialog(title: String, confirm: String, onDismiss: () -> Unit, onConfirm: (RecurrenceScope) -> Unit) {
+    var choice by remember { mutableStateOf(RecurrenceScope.THIS) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                scopeOptions.forEach { (scope, label) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .selectable(selected = choice == scope, role = Role.RadioButton) { choice = scope }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = choice == scope, onClick = null)
+                        Text(label, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(choice) }) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+    )
 }
 
 @Composable
 private fun DateTimeRow(
-    label: String, date: LocalDate, time: LocalTime, showTime: Boolean, enabled: Boolean,
+    label: String, date: LocalDate, time: LocalTime, showTime: Boolean,
     onDate: () -> Unit, onTime: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(72.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = onDate, enabled = enabled, modifier = Modifier.weight(1f)) {
+        TextButton(onClick = onDate, modifier = Modifier.weight(1f)) {
             Text(date.format(dateFmt), style = MaterialTheme.typography.bodyLarge)
         }
         if (showTime) {
-            TextButton(onClick = onTime, enabled = enabled) {
+            TextButton(onClick = onTime) {
                 Text(time.format(timeFmt), style = MaterialTheme.typography.bodyLarge)
             }
         }
@@ -303,13 +351,13 @@ private fun CalendarPicker(calendars: List<CalendarInfo>, selectedId: String?, e
 }
 
 @Composable
-private fun <T> OptionPicker(label: String, options: List<Pair<T, String>>, selected: T, enabled: Boolean, onSelect: (T) -> Unit) {
+private fun <T> OptionPicker(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         Column(
             Modifier
                 .fillMaxWidth()
-                .clickable(enabled = enabled) { open = true }
+                .clickable { open = true }
                 .padding(vertical = 8.dp),
         ) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

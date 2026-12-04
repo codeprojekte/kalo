@@ -15,9 +15,7 @@ import android.provider.CalendarContract.Instances
 import android.provider.CalendarContract.Reminders
 import androidx.core.content.ContextCompat
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.ZoneOffset
 
 /**
  * Liest und schreibt Termine im Android-Kalenderspeicher (CalendarContract).
@@ -104,22 +102,26 @@ class CalendarRepository(context: Context) : CalendarSource {
         val id = eventId.toLongOrNull() ?: return null
         val projection = arrayOf(
             Events._ID, Events.CALENDAR_ID, Events.TITLE, Events.DESCRIPTION, Events.EVENT_LOCATION,
-            Events.DTSTART, Events.DTEND, Events.ALL_DAY, Events.RRULE,
+            Events.DTSTART, Events.DTEND, Events.ALL_DAY, Events.RRULE, Events.DURATION, Events.ORIGINAL_ID,
         )
         val details = cr.query(ContentUris.withAppendedId(Events.CONTENT_URI, id), projection, null, null, null)
             ?.use { c ->
                 if (!c.moveToFirst()) return@use null
+                val dtStart = c.getLong(5)
+                val duration = Recurrence.parseAndroidDuration(c.getString(9))
                 EventDetails(
                     id = c.getLong(0).toString(),
                     calendarId = c.getLong(1).toString(),
                     title = c.getString(2) ?: "",
                     description = c.getString(3) ?: "",
                     location = c.getString(4) ?: "",
-                    dtStart = c.getLong(5),
-                    dtEnd = if (c.isNull(6)) null else c.getLong(6),
+                    dtStart = dtStart,
+                    dtEnd = if (!c.isNull(6)) c.getLong(6) else duration?.let { dtStart + it },
                     allDay = c.getInt(7) == 1,
                     recurring = !c.getString(8).isNullOrBlank(),
                     reminderMinutes = null,
+                    // Einzeln geänderte Wiederholung: eigene Zeile, wird wie ein einzelner Termin bearbeitet.
+                    isException = !c.isNull(10),
                 )
             } ?: return null
         val reminder = Reminders.query(cr, id, arrayOf(Reminders.MINUTES))?.use { c ->
@@ -128,50 +130,171 @@ class CalendarRepository(context: Context) : CalendarSource {
         return details.copy(reminderMinutes = reminder)
     }
 
-    override fun saveEvent(form: EventForm): String {
-        val calendarId = requireNotNull(form.calendarId?.toLongOrNull()) { "Kein Kalender gewählt" }
-        val values = ContentValues().apply {
-            put(Events.TITLE, form.title.trim())
-            put(Events.EVENT_LOCATION, form.location.trim())
-            put(Events.DESCRIPTION, form.description.trim())
-            if (form.allDay) {
-                // Ganztägig: Beginn/Ende auf UTC-Mitternacht, Ende exklusiv (Tag nach dem letzten Tag).
-                put(Events.ALL_DAY, 1)
-                put(Events.EVENT_TIMEZONE, "UTC")
-                put(Events.DTSTART, form.startDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-                put(Events.DTEND, form.endDate.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-            } else {
-                val zone = ZoneId.systemDefault()
-                put(Events.ALL_DAY, 0)
-                put(Events.EVENT_TIMEZONE, zone.id)
-                put(Events.DTSTART, LocalDateTime.of(form.startDate, form.startTime).atZone(zone).toInstant().toEpochMilli())
-                put(Events.DTEND, LocalDateTime.of(form.endDate, form.endTime).atZone(zone).toInstant().toEpochMilli())
+    private fun Map<String, Any?>.toContentValues() = ContentValues().also { cv ->
+        forEach { (key, value) ->
+            when (value) {
+                null -> cv.putNull(key)
+                is Int -> cv.put(key, value)
+                is Long -> cv.put(key, value)
+                is String -> cv.put(key, value)
+                else -> error("Unerwarteter Wert für $key")
             }
         }
-        val id = if (form.id == null) {
-            values.put(Events.CALENDAR_ID, calendarId)
-            val uri = cr.insert(Events.CONTENT_URI, values) ?: error("Termin konnte nicht angelegt werden")
-            ContentUris.parseId(uri)
-        } else {
-            val existing = form.id.toLong()
-            cr.update(ContentUris.withAppendedId(Events.CONTENT_URI, existing), values, null, null)
-            existing
-        }
-        cr.delete(Reminders.CONTENT_URI, "${Reminders.EVENT_ID}=?", arrayOf(id.toString()))
-        form.reminderMinutes?.let { minutes ->
+    }
+
+    private fun setReminder(eventId: Long, minutes: Int?) {
+        cr.delete(Reminders.CONTENT_URI, "${Reminders.EVENT_ID}=?", arrayOf(eventId.toString()))
+        minutes?.let {
             cr.insert(Reminders.CONTENT_URI, ContentValues().apply {
-                put(Reminders.EVENT_ID, id)
-                put(Reminders.MINUTES, minutes)
+                put(Reminders.EVENT_ID, eventId)
+                put(Reminders.MINUTES, it)
                 put(Reminders.METHOD, Reminders.METHOD_ALERT)
             })
         }
-        return id.toString()
     }
 
-    /** Löscht den Termin (bei Serien: die ganze Serie). Android überträgt das Löschen zu Google. */
-    override fun deleteEvent(calendarId: String, eventId: String) {
-        val id = eventId.toLongOrNull() ?: return
-        cr.delete(ContentUris.withAppendedId(Events.CONTENT_URI, id), null, null)
+    private fun insertEvent(values: Map<String, Any?>, failure: String): Long {
+        val uri = cr.insert(Events.CONTENT_URI, values.toContentValues()) ?: error(failure)
+        return ContentUris.parseId(uri)
+    }
+
+    private fun loadSeries(id: Long): EventValues.SeriesRow {
+        val projection = arrayOf(
+            Events.CALENDAR_ID, Events._SYNC_ID, Events.TITLE, Events.EVENT_TIMEZONE, Events.ALL_DAY,
+            Events.DTSTART, Events.RRULE, Events.DURATION, Events.DTEND,
+        )
+        return cr.query(ContentUris.withAppendedId(Events.CONTENT_URI, id), projection, null, null, null)?.use { c ->
+            if (!c.moveToFirst() || c.getString(6).isNullOrBlank()) return@use null
+            val allDay = c.getInt(4) == 1
+            val dtStart = c.getLong(5)
+            val duration = Recurrence.parseAndroidDuration(c.getString(7))
+                ?: if (!c.isNull(8)) c.getLong(8) - dtStart else null
+            EventValues.SeriesRow(
+                id = id,
+                calendarId = c.getLong(0),
+                syncId = c.getString(1)?.takeIf { it.isNotBlank() },
+                title = c.getString(2) ?: "",
+                timeZone = c.getString(3),
+                allDay = allDay,
+                dtStart = dtStart,
+                rrule = c.getString(6),
+                duration = duration ?: if (allDay) 86_400_000L else 3_600_000L,
+            )
+        } ?: error("Serie nicht gefunden")
+    }
+
+    /** Wie viele Wiederholungen der Serie [id] vor [before] liegen (für Serien mit fester Anzahl). */
+    private fun occurrencesBefore(id: Long, dtStart: Long, before: Long): Int {
+        var n = 0
+        Instances.query(cr, arrayOf(Instances.EVENT_ID, Instances.ORIGINAL_ID), dtStart, before - 1)?.use { c ->
+            while (c.moveToNext()) {
+                if (c.getLong(0) == id || (!c.isNull(1) && c.getLong(1) == id)) n++
+            }
+        }
+        // Einzeln gelöschte Wiederholungen tauchen nicht als Vorkommen auf, zählen aber mit.
+        cr.query(
+            Events.CONTENT_URI, arrayOf(Events._ID),
+            "${Events.ORIGINAL_ID}=? AND ${Events.STATUS}=? AND ${Events.ORIGINAL_INSTANCE_TIME}<?",
+            arrayOf(id.toString(), Events.STATUS_CANCELED.toString(), before.toString()), null,
+        )?.use { n += it.count }
+        return n
+    }
+
+    /** Lässt die Serie vor [instanceStart] enden und entfernt einzeln geänderte spätere Wiederholungen. */
+    private fun endSeriesBefore(series: EventValues.SeriesRow, instanceStart: Long) {
+        cr.update(ContentUris.withAppendedId(Events.CONTENT_URI, series.id), ContentValues().apply {
+            put(Events.RRULE, Recurrence.endBefore(series.rrule, instanceStart, series.allDay))
+        }, null, null)
+        cr.delete(
+            Events.CONTENT_URI, "${Events.ORIGINAL_ID}=? AND ${Events.ORIGINAL_INSTANCE_TIME}>=?",
+            arrayOf(series.id.toString(), instanceStart.toString()),
+        )
+    }
+
+    override fun saveEvent(form: EventForm, scope: RecurrenceScope): String {
+        val calendarId = requireNotNull(form.calendarId?.toLongOrNull()) { "Kein Kalender gewählt" }
+        val zone = ZoneId.systemDefault()
+        if (form.id == null) {
+            val values = EventValues.text(form) + EventValues.singleTimes(form, zone) + (Events.CALENDAR_ID to calendarId)
+            return insertEvent(values, "Termin konnte nicht angelegt werden").also { setReminder(it, form.reminderMinutes) }.toString()
+        }
+        val id = form.id.toLong()
+        val instanceStart = form.seriesInstanceStart
+        if (!form.recurring || instanceStart == null) {
+            val values = EventValues.text(form) + EventValues.singleTimes(form, zone)
+            cr.update(ContentUris.withAppendedId(Events.CONTENT_URI, id), values.toContentValues(), null, null)
+            setReminder(id, form.reminderMinutes)
+            return id.toString()
+        }
+        val series = loadSeries(id)
+        when (scope) {
+            RecurrenceScope.THIS -> {
+                // Ausnahme als eigene Zeile mit Verweis auf die Serie (wie die Kalender-App von Android).
+                val newId = insertEvent(
+                    EventValues.exception(form, series, instanceStart, zone), "Wiederholung konnte nicht geändert werden",
+                )
+                setReminder(newId, form.reminderMinutes)
+                return newId.toString()
+            }
+            RecurrenceScope.FOLLOWING -> {
+                if (instanceStart <= series.dtStart) return saveEvent(form, RecurrenceScope.ALL)
+                var rule = series.rrule
+                Recurrence.count(rule)?.let { total ->
+                    rule = Recurrence.withCount(rule, total - occurrencesBefore(id, series.dtStart, instanceStart))
+                }
+                rule = Recurrence.adaptUntil(rule, form.allDay, zone)
+                // Erst den neuen Teil anlegen, dann die alte Serie kürzen.
+                val values = EventValues.text(form) + EventValues.seriesTimes(form, form.startMillis(zone), rule, zone) +
+                    (Events.CALENDAR_ID to calendarId)
+                val newId = insertEvent(values, "Serie konnte nicht geteilt werden")
+                try {
+                    endSeriesBefore(series, instanceStart)
+                } catch (e: Exception) {
+                    cr.delete(ContentUris.withAppendedId(Events.CONTENT_URI, newId), null, null)
+                    throw e
+                }
+                setReminder(newId, form.reminderMinutes)
+                return newId.toString()
+            }
+            RecurrenceScope.ALL -> {
+                var values = EventValues.text(form)
+                if (form.timesChanged(zone)) {
+                    val rule = if (form.allDay != series.allDay) Recurrence.adaptUntil(series.rrule, form.allDay, zone) else series.rrule
+                    values = values + EventValues.seriesTimes(form, form.shiftedSeriesStart(series.dtStart, zone), rule, zone)
+                }
+                cr.update(ContentUris.withAppendedId(Events.CONTENT_URI, id), values.toContentValues(), null, null)
+                setReminder(id, form.reminderMinutes)
+                return id.toString()
+            }
+        }
+    }
+
+    /** Löscht den Termin bzw. Wiederholungen davon. Android überträgt das Löschen zu Google. */
+    override fun deleteEvent(form: EventForm, scope: RecurrenceScope) {
+        val id = form.id?.toLongOrNull() ?: return
+        val uri = ContentUris.withAppendedId(Events.CONTENT_URI, id)
+        val instanceStart = form.seriesInstanceStart
+        if (form.isException) {
+            // Einzeln geänderte Wiederholung: absagen, sonst kehrt die ursprüngliche Wiederholung zurück.
+            cr.update(uri, ContentValues().apply { put(Events.STATUS, Events.STATUS_CANCELED) }, null, null)
+            return
+        }
+        if (!form.recurring || instanceStart == null) {
+            cr.delete(uri, null, null)
+            return
+        }
+        when (scope) {
+            RecurrenceScope.THIS -> {
+                val series = loadSeries(id)
+                insertEvent(EventValues.cancellation(series, instanceStart), "Wiederholung konnte nicht gelöscht werden")
+            }
+            RecurrenceScope.FOLLOWING -> {
+                val series = loadSeries(id)
+                if (instanceStart <= series.dtStart) cr.delete(uri, null, null)
+                else endSeriesBefore(series, instanceStart)
+            }
+            RecurrenceScope.ALL -> cr.delete(uri, null, null)
+        }
     }
 
     /** Stößt sofort einen Abgleich aller Kalenderkonten mit dem Server an. */
