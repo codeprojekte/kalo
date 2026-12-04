@@ -1,18 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Tageszelle: Zahl mit Terminbalken darunter. Der Balken ist immer da (unsichtbar ohne Termin),
+     damit alle Zahlen auf gleicher Höhe stehen. Wochenende: Hintergrund wird im Code gesetzt. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/cell_root"
     android:layout_width="0dp"
     android:layout_height="match_parent"
     android:layout_weight="1">
 
-    <TextView
-        android:id="@+id/cell"
+    <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
         android:gravity="center"
         android:minWidth="26dp"
         android:minHeight="26dp"
-        android:textColor="@color/widget_text_dim"
-        android:textSize="14sp" />
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/cell"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:textColor="@color/widget_text_dim"
+                android:textSize="14sp" />
+
+            <ImageView
+                android:id="@+id/bar"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/widget_bar_height"
+                android:layout_marginTop="@dimen/widget_bar_offset"
+                android:background="@color/widget_text_dim"
+                android:importantForAccessibility="no"
+                android:visibility="invisible" />
+        </LinearLayout>
+    </LinearLayout>
 </FrameLayout>

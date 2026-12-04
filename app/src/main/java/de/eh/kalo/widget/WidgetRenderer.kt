@@ -6,9 +6,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.UnderlineSpan
 import android.view.View
 import android.widget.RemoteViews
 import de.eh.kalo.R
@@ -49,6 +46,8 @@ object WidgetRenderer {
             }.getOrDefault(emptySet())
         } else emptySet()
 
+        val barColor = AppPrefs.widgetBarColor(context)
+
         val rv = RemoteViews(pkg, R.layout.widget_month)
         rv.setTextViewText(R.id.widget_title, month.title())
         rv.setInt(R.id.widget_bg, "setImageAlpha", AppPrefs.widgetOpacity(context) * 255 / 100)
@@ -84,7 +83,8 @@ object WidgetRenderer {
 
             for (day in week) {
                 val inMonth = YearMonth.from(day) == month
-                val red = day.dayOfWeek == DayOfWeek.SUNDAY || NrwHolidays.isHoliday(day)
+                // Rot sind nur gesetzliche Feiertage; Sonntage (auch Adventssonntage) nicht mehr.
+                val red = NrwHolidays.isHoliday(day)
                 val layout = when {
                     day == today -> R.layout.widget_cell_today
                     red && inMonth -> R.layout.widget_cell_day_red
@@ -92,11 +92,16 @@ object WidgetRenderer {
                     inMonth -> R.layout.widget_cell_day
                     else -> R.layout.widget_cell_day_other
                 }
-                val text = SpannableString(day.dayOfMonth.toString())
-                if (day in eventDays) text.setSpan(UnderlineSpan(), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-
                 val cell = RemoteViews(pkg, layout)
-                cell.setTextViewText(R.id.cell, text)
+                cell.setTextViewText(R.id.cell, day.dayOfMonth.toString())
+                if (day.dayOfWeek == DayOfWeek.SATURDAY || day.dayOfWeek == DayOfWeek.SUNDAY) {
+                    cell.setInt(R.id.cell_root, "setBackgroundResource", R.drawable.widget_weekend_bg)
+                }
+                if (day in eventDays) {
+                    cell.setViewVisibility(R.id.bar, View.VISIBLE)
+                    // Heute bleibt der Balken in der Schriftfarbe des Kreises, sonst wäre er evtl. unsichtbar.
+                    if (barColor != 0 && day != today) cell.setInt(R.id.bar, "setBackgroundColor", barColor)
+                }
                 cell.setOnClickPendingIntent(R.id.cell_root, openAppIntent(context, day))
                 rv.addView(rowId, cell)
             }

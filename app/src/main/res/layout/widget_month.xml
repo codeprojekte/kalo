@@ -83,17 +83,15 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingTop="2dp"
-        android:paddingBottom="2dp">
+        android:orientation="horizontal">
         <TextView style="@style/WidgetHeaderCell" android:layout_weight="0.8" android:textColor="@color/widget_kw" android:text="KW" />
         <TextView style="@style/WidgetHeaderCell" android:text="Mo" />
         <TextView style="@style/WidgetHeaderCell" android:text="Di" />
         <TextView style="@style/WidgetHeaderCell" android:text="Mi" />
         <TextView style="@style/WidgetHeaderCell" android:text="Do" />
         <TextView style="@style/WidgetHeaderCell" android:text="Fr" />
-        <TextView style="@style/WidgetHeaderCell" android:text="Sa" />
-        <TextView style="@style/WidgetHeaderCell" android:textColor="@color/widget_red" android:text="So" />
+        <TextView style="@style/WidgetHeaderCell" android:background="@drawable/widget_weekend_bg" android:text="Sa" />
+        <TextView style="@style/WidgetHeaderCell" android:background="@drawable/widget_weekend_bg" android:text="So" />
     </LinearLayout>
 
     <LinearLayout

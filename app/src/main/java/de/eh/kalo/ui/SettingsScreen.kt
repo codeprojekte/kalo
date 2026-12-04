@@ -42,7 +42,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.Slider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import de.eh.kalo.data.AppPrefs
 import de.eh.kalo.data.SyncMode
 import de.eh.kalo.data.title
-import de.eh.kalo.widget.WidgetRenderer
+import de.eh.kalo.widget.WidgetAppearanceControls
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -247,20 +246,7 @@ private fun WidgetSection() {
     var opacity by remember { mutableIntStateOf(AppPrefs.widgetOpacity(context)) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle("Widget")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Hintergrund-Deckkraft")
-            Text("$opacity %", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Slider(
-            value = opacity.toFloat(),
-            onValueChange = { opacity = (it / 5f).toInt() * 5 },
-            onValueChangeFinished = {
-                AppPrefs.setWidgetOpacity(context, opacity)
-                WidgetRenderer.updateAll(context)
-            },
-            valueRange = 0f..100f,
-            steps = 19,
-        )
+        WidgetAppearanceControls(onOpacityChange = { opacity = it })
         // Vorschau: Widget-Hintergrund über einem bunten „Hintergrundbild“.
         val shape = RoundedCornerShape(20.dp)
         val base = if (isSystemInDarkTheme()) Color(0xFF202124) else Color.White

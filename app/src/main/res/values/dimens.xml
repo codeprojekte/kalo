@@ -1,0 +1,7 @@
+<resources>
+    <!-- Terminbalken unter der Tageszahl: etwa dreimal so dick wie ein normaler Unterstrich und
+         ein Pixel weiter von der Zahl entfernt. Negativer Abstand, weil die Textbox unten noch
+         Platz für Unterlängen hat, die Ziffern nicht brauchen. -->
+    <dimen name="widget_bar_height">2dp</dimen>
+    <dimen name="widget_bar_offset">-2.6dp</dimen>
+</resources>
