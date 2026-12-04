@@ -27,11 +27,14 @@ interface CalendarSource {
 
     fun loadEvent(calendarId: String, eventId: String): EventDetails?
 
-    /** Speichert den Termin und gibt seine ID zurück. */
-    fun saveEvent(form: EventForm): String
+    /**
+     * Speichert den Termin und gibt seine ID zurück.
+     * Bei Serien ([EventForm.recurring]) bestimmt [scope], welche Wiederholungen sich ändern.
+     */
+    fun saveEvent(form: EventForm, scope: RecurrenceScope = RecurrenceScope.ALL): String
 
-    /** Löscht den Termin (bei Serien: die ganze Serie). */
-    fun deleteEvent(calendarId: String, eventId: String)
+    /** Löscht den Termin; bei Serien je nach [scope] eine, die folgenden oder alle Wiederholungen. */
+    fun deleteEvent(form: EventForm, scope: RecurrenceScope = RecurrenceScope.ALL)
 
     /** Termine nach Tag gruppiert; ganztägige zuerst, dann nach Beginn. */
     fun eventsByDay(from: LocalDate, to: LocalDate, hidden: Set<String>): Map<LocalDate, List<EventInstance>> {

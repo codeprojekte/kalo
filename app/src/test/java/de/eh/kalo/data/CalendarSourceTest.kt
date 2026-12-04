@@ -28,8 +28,8 @@ class CalendarSourceTest {
         override fun instances(from: LocalDate, to: LocalDate, hidden: Set<String>) =
             events.filter { it.calendarId !in hidden }
         override fun loadEvent(calendarId: String, eventId: String): EventDetails? = null
-        override fun saveEvent(form: EventForm) = ""
-        override fun deleteEvent(calendarId: String, eventId: String) = Unit
+        override fun saveEvent(form: EventForm, scope: RecurrenceScope) = ""
+        override fun deleteEvent(form: EventForm, scope: RecurrenceScope) = Unit
     }
 
     private fun allDay(id: String, first: LocalDate, days: Long = 1, cal: String = "c") = EventInstance(
