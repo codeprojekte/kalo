@@ -28,3 +28,6 @@ fun YearMonth.weeks(): List<List<LocalDate>> {
 
 private val monthTitle = DateTimeFormatter.ofPattern("LLLL yyyy", GERMAN)
 fun YearMonth.title(): String = format(monthTitle).replaceFirstChar { it.uppercase() }
+
+/** Kurzform fürs Widget: die ersten drei Buchstaben des Monats und das Jahr, z. B. „Mär 2027“. */
+fun YearMonth.shortTitle(): String = title().take(3) + " " + year

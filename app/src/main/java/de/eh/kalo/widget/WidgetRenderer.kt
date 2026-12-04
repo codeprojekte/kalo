@@ -13,7 +13,7 @@ import de.eh.kalo.data.AppPrefs
 import de.eh.kalo.data.CalendarSource
 import de.eh.kalo.data.SyncMode
 import de.eh.kalo.data.isoWeek
-import de.eh.kalo.data.title
+import de.eh.kalo.data.shortTitle
 import de.eh.kalo.data.weeks
 import de.eh.kalo.holidays.NrwHolidays
 import de.eh.kalo.ui.MainActivity
@@ -49,7 +49,7 @@ object WidgetRenderer {
         val barColor = AppPrefs.widgetBarColor(context)
 
         val rv = RemoteViews(pkg, R.layout.widget_month)
-        rv.setTextViewText(R.id.widget_title, month.title())
+        rv.setTextViewText(R.id.widget_title, month.shortTitle())
         rv.setInt(R.id.widget_bg, "setImageAlpha", AppPrefs.widgetOpacity(context) * 255 / 100)
         rv.setViewVisibility(R.id.widget_hint, if (permitted) View.GONE else View.VISIBLE)
         if (!permitted) {
@@ -66,6 +66,7 @@ object WidgetRenderer {
         rv.setOnClickPendingIntent(R.id.btn_settings, settingsIntent(context))
         val openMonth = openAppIntent(context, if (month == YearMonth.from(today)) today else month.atDay(1))
         rv.setOnClickPendingIntent(R.id.widget_title, pickerIntent(context, widgetId))
+        rv.setOnClickPendingIntent(R.id.title_area, openMonth)
         rv.setOnClickPendingIntent(R.id.widget_hint, openMonth)
 
         rowIds.forEachIndexed { index, rowId ->
