@@ -19,6 +19,8 @@ object GoogleCache {
         val to: LocalDate,
         val calendars: List<CalendarInfo>,
         val events: List<EventInstance>,
+        /** Google-`syncToken` je Kalender-ID für den inkrementellen Abgleich (siehe [GoogleSync]). */
+        val syncTokens: Map<String, String> = emptyMap(),
     ) {
         fun covers(a: LocalDate, b: LocalDate) = !a.isBefore(from) && !b.isAfter(to)
     }
@@ -71,6 +73,7 @@ object GoogleCache {
                 })
             }
         })
+        put("syncTokens", JSONObject().apply { s.syncTokens.forEach { (cal, t) -> put(cal, t) } })
         put("events", JSONArray().apply {
             s.events.forEach { e ->
                 put(JSONObject().apply {
@@ -85,6 +88,7 @@ object GoogleCache {
     private fun decode(o: JSONObject): Snapshot {
         val cals = o.getJSONArray("calendars")
         val evs = o.getJSONArray("events")
+        val tokens = o.optJSONObject("syncTokens")
         return Snapshot(
             from = LocalDate.parse(o.getString("from")),
             to = LocalDate.parse(o.getString("to")),
@@ -106,6 +110,8 @@ object GoogleCache {
                     webLink = e.optString("link").ifBlank { null },
                 )
             },
+            // Ältere Cache-Dateien haben keine Token – dann folgt einmal ein voller Abgleich.
+            syncTokens = tokens?.keys()?.asSequence()?.associateWith { tokens.getString(it) }.orEmpty(),
         )
     }
 }
