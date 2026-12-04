@@ -65,7 +65,7 @@ object WidgetRenderer {
         rv.setOnClickPendingIntent(R.id.btn_today, actionIntent(context, widgetId, MonthWidgetProvider.ACTION_TODAY))
         rv.setOnClickPendingIntent(R.id.btn_settings, settingsIntent(context))
         val openMonth = openAppIntent(context, if (month == YearMonth.from(today)) today else month.atDay(1))
-        rv.setOnClickPendingIntent(R.id.widget_title, openMonth)
+        rv.setOnClickPendingIntent(R.id.widget_title, pickerIntent(context, widgetId))
         rv.setOnClickPendingIntent(R.id.widget_hint, openMonth)
 
         rowIds.forEachIndexed { index, rowId ->
@@ -117,6 +117,16 @@ object WidgetRenderer {
         val rv = RemoteViews(context.packageName, R.layout.widget_month)
         rv.setInt(R.id.widget_bg, "setImageAlpha", AppPrefs.widgetOpacity(context) * 255 / 100)
         mgr.partiallyUpdateAppWidget(ids, rv)
+    }
+
+    private fun pickerIntent(context: Context, widgetId: Int): PendingIntent {
+        val intent = Intent(context, MonthPickerActivity::class.java)
+            .setData(Uri.parse("kalo://picker/$widgetId")) // eigener PendingIntent je Widget
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        return PendingIntent.getActivity(
+            context, 2, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 
     private fun settingsIntent(context: Context): PendingIntent {

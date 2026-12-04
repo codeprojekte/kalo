@@ -6,9 +6,13 @@ Deutsch kommunizieren; Oberfläche, Code-Kommentare und Doku sind ebenfalls deut
 
 ## Funktionen
 
-- Monatsansicht (Compose) mit KW-Spalte und NRW-Feiertagen, Termine anlegen/ändern/löschen.
-- Homescreen-Widget (RemoteViews): Monat mit KW links, Tage mit Terminen unterstrichen,
-  Feiertage/Sonntage rot.
+- Monatsansicht (Compose) im Stil des Google Kalenders: Termine als farbige Streifen in den
+  Tageszellen, KW-Spalte, Wochenende rosa, nur gesetzliche NRW-Feiertage rot; Tipp auf einen Tag
+  öffnet die Tagesübersicht als Blatt von unten. Termine anlegen/ändern/löschen.
+- Homescreen-Widget (RemoteViews): Monat mit KW links, Tage mit Terminen haben einen Balken
+  (Farbe wählbar), Wochenende rosa, nur Feiertage rot, Deckkraft einstellbar (Zahnrad).
+- Tipp auf den Monatsnamen (App und Widget) öffnet `MonthPicker`: Monate eines Jahres, Tipp aufs
+  Jahr zeigt zwölf Jahre zur Auswahl.
 - Zwei Sync-Wege, in den Einstellungen umschaltbar:
   - **Weg 2 – `SyncMode.DEVICE`:** Android-`CalendarContract`. Android/Google-Konto synchronisiert.
   - **Weg 1 – `SyncMode.GOOGLE_API`:** direkte Google-Calendar-REST-API v3 mit OAuth über
@@ -22,7 +26,7 @@ Deutsch kommunizieren; Oberfläche, Code-Kommentare und Doku sind ebenfalls deut
 | `data/` | `Models.kt` (IDs sind Strings, damit beide Wege passen), `CalendarSource` (Interface + `SyncMode`, `current(context, allowNetwork)`), `CalendarRepository` (Weg 2), `AppPrefs` (SharedPreferences; ausgeblendete Kalender und letzter Kalender getrennt je Weg, Suffix `_api`), `DateUtils` |
 | `google/` | `GoogleAuth` (Scope `.../auth/calendar`, Token/NeedsUser/Failed), `GoogleCalendarApi` (HttpURLConnection + org.json; PATCH per `X-HTTP-Method-Override`; bei 401 einmal Token erneuern), `GoogleCache` (`google_cache.json`, Fenster heute −3 Monate bis +15 Monate, `syncToken` je Kalender), `GoogleApiSource` (Weg 1), `GoogleSync` (Sync-Logik, inkrementell per `syncToken`, `changes`-StateFlow, periodischer JobScheduler-Job alle 30 min, JOB_ID 4712), `GoogleChanges` (arbeitet gemeldete Änderungen in den Cache ein, mit Unit-Test) |
 | `holidays/` | `NrwHolidays` (inkl. Unit-Test in `app/src/test`) |
-| `widget/` | `MonthWidgetProvider`, `WidgetRenderer` (liest bei Weg 1 nur den Cache, `allowNetwork = false`), `WidgetSettingsActivity` (durchsichtiges Fenster vom Zahnrad im Widget, Deckkraft-Regler wirkt live über `partiallyUpdateAppWidget`), `WidgetScheduler` + `CalendarChangeJob` (Content-Trigger nur bei Weg 2) |
+| `widget/` | `MonthWidgetProvider`, `WidgetRenderer` (liest bei Weg 1 nur den Cache, `allowNetwork = false`), `MonthPickerActivity` (Monatsauswahl vom Monatsnamen im Widget), `WidgetControls` (Deckkraft + Balkenfarbe), `WidgetSettingsActivity` (durchsichtiges Fenster vom Zahnrad im Widget, Deckkraft-Regler wirkt live über `partiallyUpdateAppWidget`), `WidgetScheduler` + `CalendarChangeJob` (Content-Trigger nur bei Weg 2) |
 | `ui/` | `MainActivity`, `CalendarViewModel`, `MonthScreen`, `EditScreen`, `SettingsScreen`, `Theme` (`KaloTheme`) |
 
 Weg 1 aktualisiert: beim App-Start (wenn letzter Abgleich > 5 min alt), per Sync-Knopf, im

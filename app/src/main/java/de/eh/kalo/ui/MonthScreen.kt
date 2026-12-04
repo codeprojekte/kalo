@@ -1,6 +1,18 @@
 package de.eh.kalo.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -80,21 +92,27 @@ fun MonthScreen(vm: CalendarViewModel) {
             vm.message = null
         }
     }
+    var pickerOpen by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(vm.month.title()) },
-                navigationIcon = {
-                    Row {
-                        IconButton(onClick = { vm.shiftMonth(-1) }) { Icon(Icons.Filled.ChevronLeft, "Vorheriger Monat") }
-                        IconButton(onClick = { vm.shiftMonth(1) }) { Icon(Icons.Filled.ChevronRight, "Nächster Monat") }
+                title = {
+                    // Tipp auf den Monat öffnet die Schnellauswahl für Monat und Jahr.
+                    Row(
+                        Modifier.clip(RoundedCornerShape(8.dp)).clickable { pickerOpen = true }.padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(vm.month.title(), maxLines = 1, fontSize = 20.sp)
+                        Icon(Icons.Filled.ArrowDropDown, "Monat wählen")
                     }
                 },
                 actions = {
-                    IconButton(onClick = vm::goToday) { Icon(Icons.Filled.Today, "Heute") }
-                    IconButton(onClick = vm::sync) { Icon(Icons.Filled.Sync, "Jetzt synchronisieren") }
-                    IconButton(onClick = vm::openSettings) { Icon(Icons.Filled.Settings, "Einstellungen") }
+                    IconButton(onClick = { vm.shiftMonth(-1) }, modifier = Modifier.size(40.dp)) { Icon(Icons.Filled.ChevronLeft, "Vorheriger Monat") }
+                    IconButton(onClick = { vm.shiftMonth(1) }, modifier = Modifier.size(40.dp)) { Icon(Icons.Filled.ChevronRight, "Nächster Monat") }
+                    IconButton(onClick = vm::goToday, modifier = Modifier.size(40.dp)) { Icon(Icons.Filled.Today, "Heute") }
+                    IconButton(onClick = vm::sync, modifier = Modifier.size(40.dp)) { Icon(Icons.Filled.Sync, "Jetzt synchronisieren") }
+                    IconButton(onClick = vm::openSettings, modifier = Modifier.size(40.dp)) { Icon(Icons.Filled.Settings, "Einstellungen") }
                 },
             )
         },
@@ -125,19 +143,42 @@ fun MonthScreen(vm: CalendarViewModel) {
                 today = vm.today,
                 selected = vm.selected,
                 eventsByDay = vm.eventsByDay,
-                onSelect = vm::select,
+                onSelect = { vm.select(it); vm.dayOpen = true },
                 onSwipe = vm::shiftMonth,
+                modifier = Modifier.weight(1f),
             )
-            HorizontalDivider()
+        }
+    }
+
+    if (pickerOpen) {
+        Dialog(onDismissRequest = { pickerOpen = false }) {
+            Surface(shape = RoundedCornerShape(28.dp), tonalElevation = 3.dp) {
+                Box(Modifier.padding(16.dp)) {
+                    MonthPicker(vm.month) {
+                        vm.goToMonth(it)
+                        pickerOpen = false
+                    }
+                }
+            }
+        }
+    }
+
+    if (vm.dayOpen) {
+        ModalBottomSheet(onDismissRequest = { vm.dayOpen = false }) {
             DayAgenda(
                 date = vm.selected,
                 events = vm.eventsByDay[vm.selected].orEmpty(),
                 onOpen = vm::openEvent,
+                onNew = vm::newEvent,
             )
         }
     }
 }
 
+private val chipHeight = 16.dp
+private val chipGap = 2.dp
+
+/** Monatsraster wie im Google Kalender: jede Zelle zeigt die Termine des Tages als kleine farbige Streifen. */
 @Composable
 private fun MonthGrid(
     month: YearMonth,
@@ -146,15 +187,17 @@ private fun MonthGrid(
     eventsByDay: Map<LocalDate, List<EventInstance>>,
     onSelect: (LocalDate) -> Unit,
     onSwipe: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val red = redColor()
-    val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    val weekColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+    val scheme = MaterialTheme.colorScheme
+    val weekend = red.copy(alpha = if (isSystemInDarkTheme()) 0.14f else 0.08f)
+    val weeks = month.weeks()
 
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = 4.dp)
             .pointerInput(month) {
                 var total = 0f
                 detectHorizontalDragGestures(
@@ -165,73 +208,160 @@ private fun MonthGrid(
                 ) { _, dx -> total += dx }
             },
     ) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            Text("KW", Modifier.width(36.dp), color = weekColor, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            Text(
+                "KW", Modifier.width(28.dp), color = scheme.onSurfaceVariant, fontSize = 12.sp,
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            )
             listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So").forEachIndexed { i, d ->
                 Text(
-                    d, Modifier.weight(1f), fontSize = 12.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    color = if (i == 6) red else MaterialTheme.colorScheme.onSurfaceVariant,
+                    d, Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    color = if (i >= 5) red else scheme.onSurfaceVariant,
                 )
             }
         }
-        for (week in month.weeks()) {
-            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    week.first().isoWeek().toString(), Modifier.width(36.dp), color = weekColor, fontSize = 12.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
+        for (week in weeks) {
+            Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 1.dp)) {
+                Box(
+                    Modifier
+                        .width(28.dp)
+                        .fillMaxHeight()
+                        .padding(horizontal = 2.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(scheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Text(
+                        week.first().isoWeek().toString(), Modifier.padding(top = 4.dp),
+                        color = scheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    )
+                }
                 for (day in week) {
-                    val inMonth = YearMonth.from(day) == month
-                    val isRed = day.dayOfWeek == DayOfWeek.SUNDAY || NrwHolidays.isHoliday(day)
-                    val hasEvents = !eventsByDay[day].isNullOrEmpty()
-                    val isToday = day == today
-                    val textColor = when {
-                        isToday -> MaterialTheme.colorScheme.onPrimary
-                        !inMonth -> if (isRed) red.copy(alpha = 0.45f) else dim
-                        isRed -> red
-                        else -> MaterialTheme.colorScheme.onSurface
-                    }
-                    Box(
-                        Modifier.weight(1f).fillMaxHeight().clickable { onSelect(day) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .then(if (isToday) Modifier.background(MaterialTheme.colorScheme.primary) else Modifier)
-                                .then(
-                                    if (day == selected && !isToday)
-                                        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                                    else Modifier,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                day.dayOfMonth.toString(),
-                                color = textColor,
-                                fontWeight = if (isToday || hasEvents) FontWeight.Bold else FontWeight.Normal,
-                                textDecoration = if (hasEvents) TextDecoration.Underline else null,
-                            )
-                        }
-                    }
+                    DayCell(
+                        day = day,
+                        inMonth = YearMonth.from(day) == month,
+                        isToday = day == today,
+                        isSelected = day == selected,
+                        isWeekend = day.dayOfWeek == DayOfWeek.SATURDAY || day.dayOfWeek == DayOfWeek.SUNDAY,
+                        events = eventsByDay[day].orEmpty(),
+                        weekendTint = weekend,
+                        red = red,
+                        onClick = { onSelect(day) },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
     }
 }
 
 @Composable
-private fun DayAgenda(date: LocalDate, events: List<EventInstance>, onOpen: (EventInstance) -> Unit) {
+private fun DayCell(
+    day: LocalDate,
+    inMonth: Boolean,
+    isToday: Boolean,
+    isSelected: Boolean,
+    isWeekend: Boolean,
+    events: List<EventInstance>,
+    weekendTint: Color,
+    red: Color,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val holiday = NrwHolidays.nameOf(day)
+    val shape = RoundedCornerShape(8.dp)
+    // Gesetzliche Feiertage stehen als roter Streifen vor den Terminen.
+    val chips: List<Pair<String, Color>> =
+        listOfNotNull(holiday?.let { it to red }) + events.map { it.title.ifBlank { "(ohne Titel)" } to Color(it.color) }
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxHeight()
+            .padding(horizontal = 1.dp)
+            .clip(shape)
+            .background(scheme.surfaceContainerLow)
+            .then(if (isWeekend) Modifier.background(weekendTint) else Modifier)
+            .then(if (isSelected && !isToday) Modifier.border(1.5.dp, scheme.primary, shape) else Modifier)
+            .clickable(onClick = onClick)
+            .alpha(if (inMonth) 1f else 0.45f),
+    ) {
+        val numberArea = 26.dp
+        val room = ((maxHeight - numberArea) / (chipHeight + chipGap)).toInt().coerceAtLeast(0)
+        val shown = if (chips.size > room) (room - 1).coerceAtLeast(0) else chips.size
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.height(numberArea), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .then(if (isToday) Modifier.background(scheme.primary) else Modifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        day.dayOfMonth.toString(),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = when {
+                            isToday -> scheme.onPrimary
+                            holiday != null -> red
+                            else -> scheme.onSurface
+                        },
+                    )
+                }
+            }
+            chips.take(shown).forEach { (title, color) -> EventChip(title, color) }
+            if (shown < chips.size) {
+                Text(
+                    "+${chips.size - shown}",
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.height(chipHeight),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EventChip(title: String, color: Color) {
+    Box(
+        Modifier
+            .padding(start = 2.dp, end = 2.dp, bottom = chipGap)
+            .fillMaxWidth()
+            .height(chipHeight)
+            .clip(RoundedCornerShape(3.dp))
+            .background(color)
+            .padding(horizontal = 2.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            title,
+            color = if (color.luminance() > 0.6f) Color.Black else Color.White,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+        )
+    }
+}
+
+@Composable
+private fun DayAgenda(date: LocalDate, events: List<EventInstance>, onOpen: (EventInstance) -> Unit, onNew: () -> Unit) {
     val holiday = NrwHolidays.nameOf(date)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp)) {
+    LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 32.dp)) {
         item {
-            Text(
-                date.format(dayHeader).replaceFirstChar { it.uppercase() } + "  ·  KW ${date.isoWeek()}",
-                style = MaterialTheme.typography.titleMedium,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    date.format(dayHeader).replaceFirstChar { it.uppercase() } + "  ·  KW ${date.isoWeek()}",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onNew) { Icon(Icons.Filled.Add, "Neuer Termin an diesem Tag") }
+            }
             Spacer(Modifier.height(8.dp))
         }
         if (holiday != null) {
