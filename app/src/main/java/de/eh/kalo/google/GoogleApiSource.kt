@@ -78,34 +78,8 @@ class GoogleApiSource(context: Context, private val allowNetwork: Boolean) : Cal
             .minOfOrNull { it.optInt("minutes") }
     }
 
-    /** "start"/"end"-Objekt für Google. Ganztägig: Datum (ms = UTC-Mitternacht), sonst Zeitpunkt mit Zeitzone. */
-    private fun timeJson(ms: Long, allDay: Boolean): JSONObject {
-        val zone = ZoneId.systemDefault()
-        val instant = Instant.ofEpochMilli(ms)
-        return if (allDay) {
-            JSONObject().put("date", instant.atZone(ZoneOffset.UTC).toLocalDate().toString()).put("dateTime", JSONObject.NULL)
-        } else {
-            JSONObject().put("dateTime", instant.atZone(zone).toOffsetDateTime().toString())
-                .put("timeZone", zone.id).put("date", JSONObject.NULL)
-        }
-    }
-
     /** Titel, Ort, Beschreibung und Erinnerung; Zeiten nur mit [start] (Ende = Beginn + Dauer im Formular). */
-    private fun body(form: EventForm, start: Long? = form.startMillis()) = JSONObject().apply {
-        put("summary", form.title.trim())
-        put("location", form.location.trim())
-        put("description", form.description.trim())
-        if (start != null) {
-            put("start", timeJson(start, form.allDay))
-            put("end", timeJson(start + (form.endMillis() - form.startMillis()), form.allDay))
-        }
-        put("reminders", JSONObject().apply {
-            put("useDefault", false)
-            put("overrides", JSONArray().apply {
-                form.reminderMinutes?.let { put(JSONObject().put("method", "popup").put("minutes", it)) }
-            })
-        })
-    }
+    private fun body(form: EventForm, start: Long? = form.startMillis()) = eventBody(form, start = start)
 
     /** Ersetzt im Zwischenspeicher die Einträge mit [removeId] durch [saved]. */
     private fun cacheReplace(calendarId: String, removeId: String, saved: JSONObject?) {
@@ -232,11 +206,52 @@ class GoogleApiSource(context: Context, private val allowNetwork: Boolean) : Cal
             RecurrenceScope.ALL -> {
                 api.deleteEvent(calendarId, id)
                 // Serien-Wiederholungen haben IDs der Form "<serie>_<zeitpunkt>".
-                GoogleCache.update(ctx) { list ->
-                    list.filterNot { it.calendarId == calendarId && (it.eventId == id || it.eventId.startsWith(id + "_")) }
-                }
+                GoogleCache.update(ctx) { list -> withoutEvent(list, calendarId, id) }
                 GoogleSync.notifyChanged(ctx)
             }
         }
+    }
+
+    companion object {
+        /** "start"/"end"-Objekt für Google. Ganztägig: Datum (ms = UTC-Mitternacht), sonst Zeitpunkt mit Zeitzone. */
+        private fun timeJson(ms: Long, allDay: Boolean, zone: ZoneId): JSONObject {
+            val instant = Instant.ofEpochMilli(ms)
+            return if (allDay) {
+                JSONObject().put("date", instant.atZone(ZoneOffset.UTC).toLocalDate().toString()).put("dateTime", JSONObject.NULL)
+            } else {
+                JSONObject().put("dateTime", instant.atZone(zone).toOffsetDateTime().toString())
+                    .put("timeZone", zone.id).put("date", JSONObject.NULL)
+            }
+        }
+
+        /**
+         * Request-Body für Anlegen/Ändern eines Termins bei Google: Titel, Ort, Beschreibung, Erinnerung
+         * und – nur mit [start] – Beginn und Ende (Ende = Beginn + Dauer im Formular).
+         */
+        internal fun eventBody(
+            form: EventForm, zone: ZoneId = ZoneId.systemDefault(), start: Long? = form.startMillis(zone),
+        ): JSONObject = JSONObject().apply {
+            put("summary", form.title.trim())
+            put("location", form.location.trim())
+            put("description", form.description.trim())
+            if (start != null) {
+                // Ganztägig: Ende exklusiv (Tag nach dem letzten Tag).
+                put("start", timeJson(start, form.allDay, zone))
+                put("end", timeJson(start + (form.endMillis(zone) - form.startMillis(zone)), form.allDay, zone))
+            }
+            put("reminders", JSONObject().apply {
+                put("useDefault", false)
+                put("overrides", JSONArray().apply {
+                    form.reminderMinutes?.let { put(JSONObject().put("method", "popup").put("minutes", it)) }
+                })
+            })
+        }
+
+        /**
+         * Entfernt einen gelöschten Termin aus der Liste, bei Serien auch alle Wiederholungen
+         * (deren IDs haben die Form "<serie>_<zeitpunkt>").
+         */
+        internal fun withoutEvent(list: List<EventInstance>, calendarId: String, eventId: String): List<EventInstance> =
+            list.filterNot { it.calendarId == calendarId && (it.eventId == eventId || it.eventId.startsWith(eventId + "_")) }
     }
 }

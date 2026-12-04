@@ -2,7 +2,6 @@ package de.eh.kalo.google
 
 import android.app.PendingIntent
 import android.content.Context
-import android.graphics.Color
 import de.eh.kalo.data.AppPrefs
 import de.eh.kalo.data.CalendarInfo
 import de.eh.kalo.data.EventInstance
@@ -202,8 +201,19 @@ class GoogleCalendarApi(private val context: Context, initialToken: String? = nu
             "11" to "#D50000",
         )
 
-        private fun parseColor(hex: String?, fallback: Int): Int =
-            runCatching { Color.parseColor(hex) }.getOrDefault(fallback)
+        /**
+         * Farbe aus "#RRGGBB" oder "#AARRGGBB" (so liefert Google sie). Bewusst ohne android.graphics.Color,
+         * damit die Umrechnung in Unit-Tests ohne Android läuft.
+         */
+        internal fun parseColor(hex: String?, fallback: Int): Int {
+            val h = hex?.trim()?.takeIf { it.startsWith("#") }?.substring(1) ?: return fallback
+            if (h.isEmpty() || !h.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return fallback
+            return when (h.length) {
+                6 -> (0xFF000000L or h.toLong(16)).toInt()
+                8 -> h.toLong(16).toInt()
+                else -> fallback
+            }
+        }
 
         /** Beginn/Ende eines "start"/"end"-Objekts in ms; ganztägig → UTC-Mitternacht. */
         private fun parseTime(o: JSONObject?): Pair<Long, Boolean>? {

@@ -79,4 +79,6 @@ dependencies {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // Echte org.json-Implementierung für Unit-Tests (die android.jar enthält nur Platzhalter).
+    testImplementation("org.json:json:20250517")
 }
