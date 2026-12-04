@@ -16,6 +16,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 /**
  * Weg 1: Termine direkt über die Google-Kalender-API.
@@ -46,6 +47,8 @@ class GoogleApiSource(context: Context, private val allowNetwork: Boolean) : Cal
     override fun loadEvent(calendarId: String, eventId: String): EventDetails? {
         check(allowNetwork)
         val e = api.getEvent(calendarId, eventId)
+        // Abgesagte Wiederholung (z. B. nach einer Änderung anderswo, Zwischenspeicher noch alt).
+        if (e.optString("status") == "cancelled") return null
         val (start, allDay) = GoogleCalendarApi.startOf(e) ?: return null
         val end = GoogleCalendarApi.endOf(e)?.first
         val seriesId = e.optString("recurringEventId").ifBlank { null }
@@ -79,7 +82,8 @@ class GoogleApiSource(context: Context, private val allowNetwork: Boolean) : Cal
     }
 
     /** Titel, Ort, Beschreibung und Erinnerung; Zeiten nur mit [start] (Ende = Beginn + Dauer im Formular). */
-    private fun body(form: EventForm, start: Long? = form.startMillis()) = eventBody(form, start = start)
+    private fun body(form: EventForm, start: Long? = form.startMillis()) =
+        eventBody(form, start = start, switchesType = form.id != null && form.allDay != form.originalAllDay)
 
     /** Ersetzt im Zwischenspeicher die Einträge mit [removeId] durch [saved]. */
     private fun cacheReplace(calendarId: String, removeId: String, saved: JSONObject?) {
@@ -149,8 +153,16 @@ class GoogleApiSource(context: Context, private val allowNetwork: Boolean) : Cal
                     } ?: rule
                     Recurrence.adaptUntil(counted, form.allDay, zone)
                 }
-                endSeriesBefore(calendarId, master, masterAllDay, instanceStart)
-                val saved = api.insertEvent(calendarId, body(form).put("recurrence", JSONArray(rules)))
+                // Erst den neuen Teil anlegen, dann die alte Serie kürzen: Scheitert das Anlegen,
+                // bleibt alles wie es war. Scheitert das Kürzen, wird der neue Teil wieder entfernt.
+                val saved = api.insertEvent(calendarId, eventBody(form).put("recurrence", JSONArray(rules)))
+                try {
+                    endSeriesBefore(calendarId, master, masterAllDay, instanceStart)
+                } catch (e: Exception) {
+                    runCatching { api.deleteEvent(calendarId, saved.getString("id")) }
+                    refreshCache()
+                    throw e
+                }
                 refreshCache()
                 return saved.getString("id")
             }
@@ -169,8 +181,11 @@ class GoogleApiSource(context: Context, private val allowNetwork: Boolean) : Cal
                 } else {
                     body(form, start = null)
                 }
-                api.patchEvent(calendarId, seriesId, patch)
-                refreshCache()
+                try {
+                    api.patchEvent(calendarId, seriesId, patch)
+                } finally {
+                    refreshCache()
+                }
                 return seriesId
             }
         }
@@ -200,8 +215,11 @@ class GoogleApiSource(context: Context, private val allowNetwork: Boolean) : Cal
                     deleteEvent(form, RecurrenceScope.ALL)
                     return
                 }
-                endSeriesBefore(calendarId, master, masterAllDay, instanceStart)
-                refreshCache()
+                try {
+                    endSeriesBefore(calendarId, master, masterAllDay, instanceStart)
+                } finally {
+                    refreshCache()
+                }
             }
             RecurrenceScope.ALL -> {
                 api.deleteEvent(calendarId, id)
@@ -213,31 +231,46 @@ class GoogleApiSource(context: Context, private val allowNetwork: Boolean) : Cal
     }
 
     companion object {
-        /** "start"/"end"-Objekt für Google. Ganztägig: Datum (ms = UTC-Mitternacht), sonst Zeitpunkt mit Zeitzone. */
-        private fun timeJson(ms: Long, allDay: Boolean, zone: ZoneId): JSONObject {
+        /** RFC 3339 mit Sekunden, z. B. "2026-12-18T19:00:00+01:00" – Google ist da streng. */
+        private val rfc3339 = DateTimeFormatter.ISO_OFFSET_DATE_TIME
+
+        /**
+         * "start"/"end"-Objekt für Google. Ganztägig: nur "date" (ms = UTC-Mitternacht), sonst
+         * "dateTime" mit Zeitzone. [clearOther]: das jeweils andere Feld ausdrücklich leeren – nur
+         * nötig, wenn ein bestehender Termin zwischen ganztägig und mit Uhrzeit wechselt.
+         */
+        internal fun timeJson(ms: Long, allDay: Boolean, zone: ZoneId, clearOther: Boolean = false): JSONObject {
             val instant = Instant.ofEpochMilli(ms)
             return if (allDay) {
-                JSONObject().put("date", instant.atZone(ZoneOffset.UTC).toLocalDate().toString()).put("dateTime", JSONObject.NULL)
+                JSONObject().put("date", instant.atZone(ZoneOffset.UTC).toLocalDate().toString()).apply {
+                    if (clearOther) put("dateTime", JSONObject.NULL)
+                }
             } else {
-                JSONObject().put("dateTime", instant.atZone(zone).toOffsetDateTime().toString())
-                    .put("timeZone", zone.id).put("date", JSONObject.NULL)
+                JSONObject().put("dateTime", rfc3339.format(instant.atZone(zone).toOffsetDateTime()))
+                    .put("timeZone", zone.id).apply {
+                        if (clearOther) put("date", JSONObject.NULL)
+                    }
             }
         }
 
         /**
          * Request-Body für Anlegen/Ändern eines Termins bei Google: Titel, Ort, Beschreibung, Erinnerung
          * und – nur mit [start] – Beginn und Ende (Ende = Beginn + Dauer im Formular).
+         * [switchesType]: bestehender Termin wechselt zwischen ganztägig und mit Uhrzeit.
          */
         internal fun eventBody(
-            form: EventForm, zone: ZoneId = ZoneId.systemDefault(), start: Long? = form.startMillis(zone),
+            form: EventForm,
+            zone: ZoneId = ZoneId.systemDefault(),
+            start: Long? = form.startMillis(zone),
+            switchesType: Boolean = false,
         ): JSONObject = JSONObject().apply {
             put("summary", form.title.trim())
             put("location", form.location.trim())
             put("description", form.description.trim())
             if (start != null) {
                 // Ganztägig: Ende exklusiv (Tag nach dem letzten Tag).
-                put("start", timeJson(start, form.allDay, zone))
-                put("end", timeJson(start + (form.endMillis(zone) - form.startMillis(zone)), form.allDay, zone))
+                put("start", timeJson(start, form.allDay, zone, switchesType))
+                put("end", timeJson(start + (form.endMillis(zone) - form.startMillis(zone)), form.allDay, zone, switchesType))
             }
             put("reminders", JSONObject().apply {
                 put("useDefault", false)

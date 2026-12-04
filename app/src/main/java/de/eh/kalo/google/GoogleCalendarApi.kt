@@ -75,7 +75,7 @@ class GoogleCalendarApi(private val context: Context, initialToken: String? = nu
                 if (code == 204 || (code == 410 && method == "DELETE")) return null
                 if (code >= 400) {
                     val err = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    val msg = runCatching { JSONObject(err).getJSONObject("error").getString("message") }.getOrNull()
+                    val msg = errorMessage(err)
                     if (code == 401) {
                         AppPrefs.setGoogleAuthNeeded(context, true)
                         throw AuthRequired(null)
@@ -191,6 +191,25 @@ class GoogleCalendarApi(private val context: Context, initialToken: String? = nu
     }
 
     companion object {
+        /**
+         * Fehlertext aus Googles Antwort. "Bad Request" allein hilft nicht weiter – deshalb kommen
+         * Grund und Details aus "errors" dazu, z. B. "Bad Request (invalid: Invalid start time.)".
+         */
+        internal fun errorMessage(body: String): String? {
+            val error = runCatching { JSONObject(body).getJSONObject("error") }.getOrNull() ?: return null
+            val main = error.optString("message").ifBlank { null }
+            val first = error.optJSONArray("errors")?.optJSONObject(0)
+            val detail = first?.let { e ->
+                listOf(e.optString("reason"), e.optString("message").takeIf { it != main })
+                    .filter { !it.isNullOrBlank() }.joinToString(": ").ifBlank { null }
+            }
+            return when {
+                main == null -> detail
+                detail == null -> main
+                else -> "$main ($detail)"
+            }
+        }
+
         private const val BASE = "https://www.googleapis.com/calendar/v3"
         private const val DEFAULT_COLOR = 0xFF039BE5.toInt()
 
