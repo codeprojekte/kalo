@@ -176,6 +176,7 @@ fun MonthScreen(vm: CalendarViewModel) {
 }
 
 private val chipHeight = 16.dp
+private val cellNumberArea = 26.dp
 private val chipGap = 2.dp
 
 /** Monatsraster wie im Google Kalender: jede Zelle zeigt die Termine des Tages als kleine farbige Streifen. */
@@ -221,8 +222,22 @@ private fun MonthGrid(
                 )
             }
         }
+        // Zeilenhöhe: so viel, wie der Tag mit den meisten Einträgen braucht, plus Platz für einen
+        // weiteren – dann sieht man, dass nichts abgeschnitten ist. Reicht der Bildschirm nicht, teilen
+        // sich die Wochen die volle Höhe (überzählige Einträge zeigen dann „+n“).
+        val maxChips = weeks.flatten().maxOf { day ->
+            eventsByDay[day].orEmpty().size + (if (NrwHolidays.isHoliday(day)) 1 else 0)
+        }
+        val rowHeight = cellNumberArea + (chipHeight + chipGap) * (maxChips + 1) + 4.dp
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val fits = rowHeight * weeks.size <= maxHeight
+            Column(Modifier.fillMaxSize()) {
         for (week in weeks) {
-            Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 1.dp)) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .then(if (fits) Modifier.height(rowHeight) else Modifier.weight(1f))
+                    .padding(vertical = 1.dp),
+            ) {
                 Box(
                     Modifier
                         .width(28.dp)
@@ -251,6 +266,8 @@ private fun MonthGrid(
                         modifier = Modifier.weight(1f),
                     )
                 }
+            }
+        }
             }
         }
     }
@@ -287,7 +304,7 @@ private fun DayCell(
             .clickable(onClick = onClick)
             .alpha(if (inMonth) 1f else 0.45f),
     ) {
-        val numberArea = 26.dp
+        val numberArea = cellNumberArea
         val room = ((maxHeight - numberArea) / (chipHeight + chipGap)).toInt().coerceAtLeast(0)
         val shown = if (chips.size > room) (room - 1).coerceAtLeast(0) else chips.size
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
