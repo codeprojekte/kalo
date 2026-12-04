@@ -20,13 +20,17 @@ Deutsch kommunizieren; Oberfläche, Code-Kommentare und Doku sind ebenfalls deut
 | Paket | Inhalt |
 |---|---|
 | `data/` | `Models.kt` (IDs sind Strings, damit beide Wege passen), `CalendarSource` (Interface + `SyncMode`, `current(context, allowNetwork)`), `CalendarRepository` (Weg 2), `AppPrefs` (SharedPreferences; ausgeblendete Kalender und letzter Kalender getrennt je Weg, Suffix `_api`), `DateUtils` |
-| `google/` | `GoogleAuth` (Scope `.../auth/calendar`, Token/NeedsUser/Failed), `GoogleCalendarApi` (HttpURLConnection + org.json; PATCH per `X-HTTP-Method-Override`; bei 401 einmal Token erneuern), `GoogleCache` (`google_cache.json`, Fenster heute −3 Monate bis +15 Monate), `GoogleApiSource` (Weg 1), `GoogleSync` (Sync-Logik, `changes`-StateFlow, periodischer JobScheduler-Job alle 30 min, JOB_ID 4712) |
+| `google/` | `GoogleAuth` (Scope `.../auth/calendar`, Token/NeedsUser/Failed), `GoogleCalendarApi` (HttpURLConnection + org.json; PATCH per `X-HTTP-Method-Override`; bei 401 einmal Token erneuern), `GoogleCache` (`google_cache.json`, Fenster heute −3 Monate bis +15 Monate, `syncToken` je Kalender), `GoogleApiSource` (Weg 1), `GoogleSync` (Sync-Logik, inkrementell per `syncToken`, `changes`-StateFlow, periodischer JobScheduler-Job alle 30 min, JOB_ID 4712), `GoogleChanges` (arbeitet gemeldete Änderungen in den Cache ein, mit Unit-Test) |
 | `holidays/` | `NrwHolidays` (inkl. Unit-Test in `app/src/test`) |
 | `widget/` | `MonthWidgetProvider`, `WidgetRenderer` (liest bei Weg 1 nur den Cache, `allowNetwork = false`), `WidgetScheduler` + `CalendarChangeJob` (Content-Trigger nur bei Weg 2) |
 | `ui/` | `MainActivity`, `CalendarViewModel`, `MonthScreen`, `EditScreen`, `SettingsScreen`, `Theme` (`KaloTheme`) |
 
 Weg 1 aktualisiert: beim App-Start (wenn letzter Abgleich > 5 min alt), per Sync-Knopf, im
 Hintergrund alle 30 min. Eigene Änderungen gehen sofort an Google und in den Cache.
+Abgleich je Kalender nur mit Änderungen seit dem letzten `syncToken` (Abfrage mit `singleEvents=false`;
+bei geänderten Serien werden deren Vorkommen über `events/{id}/instances` neu geholt). Voll geladen
+wird ein Kalender ohne Token, bei 410 Gone, bei neuem Kalender/geänderter Farbe und bei Monatswechsel
+(Fenster verschiebt sich).
 
 ## Bauen und testen
 
