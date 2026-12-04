@@ -57,9 +57,9 @@ object GoogleCache {
         file(context).delete()
     }
 
-    // ---------------- JSON ----------------
+    // ---------------- JSON (internal für Unit-Tests) ----------------
 
-    private fun encode(s: Snapshot) = JSONObject().apply {
+    internal fun encode(s: Snapshot) = JSONObject().apply {
         put("from", s.from.toString())
         put("to", s.to.toString())
         put("calendars", JSONArray().apply {
@@ -82,7 +82,7 @@ object GoogleCache {
         })
     }
 
-    private fun decode(o: JSONObject): Snapshot {
+    internal fun decode(o: JSONObject): Snapshot {
         val cals = o.getJSONArray("calendars")
         val evs = o.getJSONArray("events")
         return Snapshot(
