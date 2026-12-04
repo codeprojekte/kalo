@@ -383,7 +383,19 @@ private fun DayAgenda(date: LocalDate, events: List<EventInstance>, onOpen: (Eve
         }
         if (holiday != null) {
             item {
-                AgendaRow(color = redColor(), title = holiday, subtitle = "Feiertag in NRW", onClick = null)
+                // Feiertag bewusst schlicht: eine kleine Zeile, damit die Termine im Vordergrund stehen.
+                Row(
+                    Modifier.padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(Modifier.size(6.dp).background(redColor(), CircleShape))
+                    Text(
+                        "$holiday · Feiertag",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = redColor(),
+                    )
+                }
             }
         }
         if (events.isEmpty() && holiday == null) {
