@@ -23,6 +23,7 @@ import de.eh.kalo.google.GoogleCalendarApi
 import de.eh.kalo.google.GoogleSync
 import de.eh.kalo.data.EventForm
 import de.eh.kalo.data.EventInstance
+import de.eh.kalo.data.RecurrenceScope
 import de.eh.kalo.data.weeks
 import de.eh.kalo.widget.WidgetRenderer
 import de.eh.kalo.widget.WidgetScheduler
@@ -399,27 +400,30 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
             // Für Serien zeigen wir die angetippte Wiederholung, sonst die gespeicherten Zeiten.
             val begin = if (d.recurring) instance.begin else d.dtStart
             val end = if (d.recurring) instance.end else (d.dtEnd ?: instance.end)
+            val base = EventForm(
+                id = d.id, calendarId = d.calendarId, title = d.title, location = d.location,
+                description = d.description, allDay = d.allDay,
+                startDate = selected, startTime = LocalTime.of(9, 0), endDate = selected, endTime = LocalTime.of(10, 0),
+                reminderMinutes = d.reminderMinutes, recurring = d.recurring,
+                webLink = d.webLink ?: instance.webLink, instanceId = d.instanceId,
+                // Genauer Zeitpunkt der Wiederholung im Serienmuster (Weg 2: Beginn des Vorkommens).
+                originalInstanceStart = if (d.recurring) d.originalInstanceStart ?: instance.begin else null,
+                isException = d.isException,
+            )
             val f = if (d.allDay) {
                 val s = Instant.ofEpochMilli(begin).atZone(ZoneOffset.UTC).toLocalDate()
                 val e = maxOf(s, Instant.ofEpochMilli(end).atZone(ZoneOffset.UTC).toLocalDate().minusDays(1))
-                EventForm(
-                    id = d.id, calendarId = d.calendarId, title = d.title, location = d.location,
-                    description = d.description, allDay = true,
-                    startDate = s, startTime = LocalTime.of(9, 0), endDate = e, endTime = LocalTime.of(10, 0),
-                    reminderMinutes = d.reminderMinutes, recurring = d.recurring,
-                    instanceBegin = instance.begin, instanceEnd = instance.end, webLink = d.webLink ?: instance.webLink,
-                )
+                base.copy(startDate = s, endDate = e)
             } else {
                 val s = LocalDateTime.ofInstant(Instant.ofEpochMilli(begin), zone)
                 val e = LocalDateTime.ofInstant(Instant.ofEpochMilli(end), zone)
-                EventForm(
-                    id = d.id, calendarId = d.calendarId, title = d.title, location = d.location,
-                    description = d.description, allDay = false,
+                base.copy(
                     startDate = s.toLocalDate(), startTime = s.toLocalTime().truncatedTo(ChronoUnit.MINUTES),
                     endDate = e.toLocalDate(), endTime = e.toLocalTime().truncatedTo(ChronoUnit.MINUTES),
-                    reminderMinutes = d.reminderMinutes, recurring = d.recurring,
-                    instanceBegin = instance.begin, instanceEnd = instance.end, webLink = d.webLink ?: instance.webLink,
                 )
+            }.let {
+                // Bezugspunkt, um später geänderte Zeiten zu erkennen: so, wie das Formular sie zeigt.
+                it.copy(instanceBegin = it.startMillis(zone), instanceEnd = it.endMillis(zone))
             }
             form = f
             screen = Screen.Edit
@@ -445,7 +449,7 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
         form = form?.copy(endDate = date, endTime = time)
     }
 
-    fun saveForm() {
+    fun saveForm(scope: RecurrenceScope = RecurrenceScope.ALL) {
         val f = form ?: return
         val problem = when {
             f.title.isBlank() -> "Bitte einen Titel eingeben"
@@ -462,7 +466,7 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val src = source
             busy = true
-            val result = withContext(Dispatchers.IO) { runCatching { src.saveEvent(f) } }
+            val result = withContext(Dispatchers.IO) { runCatching { src.saveEvent(f, scope) } }
             busy = false
             result.onSuccess {
                 AppPrefs.setLastCalendarId(getApplication(), f.calendarId!!)
@@ -475,20 +479,24 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun deleteForm() {
+    fun deleteForm(scope: RecurrenceScope = RecurrenceScope.ALL) {
         val f = form ?: return
-        val id = f.id ?: return
-        val calendarId = f.calendarId ?: return
+        if (f.id == null || f.calendarId == null) return
         viewModelScope.launch {
             val src = source
             busy = true
-            val result = withContext(Dispatchers.IO) { runCatching { src.deleteEvent(calendarId, id) } }
+            val result = withContext(Dispatchers.IO) { runCatching { src.deleteEvent(f, scope) } }
             busy = false
             result.onFailure {
                 handleError(it, "Löschen fehlgeschlagen")
                 return@launch
             }
-            message = "Termin gelöscht"
+            message = when {
+                !f.recurring -> "Termin gelöscht"
+                scope == RecurrenceScope.THIS -> "Wiederholung gelöscht"
+                scope == RecurrenceScope.FOLLOWING -> "Folgende Termine gelöscht"
+                else -> "Serie gelöscht"
+            }
             closeEditor()
             reload()
             refreshWidgets()

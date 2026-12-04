@@ -20,8 +20,8 @@ android {
         applicationId = "de.eh.kalo"
         minSdk = 28
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.3.2"
     }
 
     signingConfigs {
@@ -79,4 +79,6 @@ dependencies {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // Echte org.json-Implementierung für Unit-Tests (die android.jar enthält nur Platzhalter).
+    testImplementation("org.json:json:20250517")
 }

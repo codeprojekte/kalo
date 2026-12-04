@@ -2,7 +2,6 @@ package de.eh.kalo.google
 
 import android.app.PendingIntent
 import android.content.Context
-import android.graphics.Color
 import de.eh.kalo.data.AppPrefs
 import de.eh.kalo.data.CalendarInfo
 import de.eh.kalo.data.EventInstance
@@ -12,6 +11,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -75,7 +75,7 @@ class GoogleCalendarApi(private val context: Context, initialToken: String? = nu
                 if (code == 204 || (code == 410 && method == "DELETE")) return null
                 if (code >= 400) {
                     val err = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    val msg = runCatching { JSONObject(err).getJSONObject("error").getString("message") }.getOrNull()
+                    val msg = errorMessage(err)
                     if (code == 401) {
                         AppPrefs.setGoogleAuthNeeded(context, true)
                         throw AuthRequired(null)
@@ -231,6 +231,28 @@ class GoogleCalendarApi(private val context: Context, initialToken: String? = nu
         return result
     }
 
+    /**
+     * Die Wiederholungen einer Serie als Rohdaten, optional begrenzt auf [timeMin, timeMax).
+     * [showDeleted]: auch einzeln gelöschte Wiederholungen liefern (Status "cancelled").
+     */
+    fun listSeriesInstances(
+        calendarId: String, seriesId: String, timeMin: Instant? = null, timeMax: Instant? = null, showDeleted: Boolean = false,
+    ): List<JSONObject> {
+        val result = mutableListOf<JSONObject>()
+        var page: String? = null
+        do {
+            val q = mutableMapOf("maxResults" to "2500", "showDeleted" to showDeleted.toString())
+            timeMin?.let { q["timeMin"] = it.toString() }
+            timeMax?.let { q["timeMax"] = it.toString() }
+            page?.let { q["pageToken"] = it }
+            val json = call("GET", "/calendars/${enc(calendarId)}/events/${enc(seriesId)}/instances", q) ?: break
+            val items = json.optJSONArray("items") ?: JSONArray()
+            for (i in 0 until items.length()) result += items.getJSONObject(i)
+            page = json.optString("nextPageToken").ifBlank { null }
+        } while (page != null)
+        return result
+    }
+
     fun getEvent(calendarId: String, eventId: String): JSONObject =
         call("GET", "/calendars/${enc(calendarId)}/events/${enc(eventId)}") ?: throw ApiError(404, "Termin nicht gefunden")
 
@@ -250,6 +272,25 @@ class GoogleCalendarApi(private val context: Context, initialToken: String? = nu
     }
 
     companion object {
+        /**
+         * Fehlertext aus Googles Antwort. "Bad Request" allein hilft nicht weiter – deshalb kommen
+         * Grund und Details aus "errors" dazu, z. B. "Bad Request (invalid: Invalid start time.)".
+         */
+        internal fun errorMessage(body: String): String? {
+            val error = runCatching { JSONObject(body).getJSONObject("error") }.getOrNull() ?: return null
+            val main = error.optString("message").ifBlank { null }
+            val first = error.optJSONArray("errors")?.optJSONObject(0)
+            val detail = first?.let { e ->
+                listOf(e.optString("reason"), e.optString("message").takeIf { it != main })
+                    .filter { !it.isNullOrBlank() }.joinToString(": ").ifBlank { null }
+            }
+            return when {
+                main == null -> detail
+                detail == null -> main
+                else -> "$main ($detail)"
+            }
+        }
+
         private const val BASE = "https://www.googleapis.com/calendar/v3"
         private const val DEFAULT_COLOR = 0xFF039BE5.toInt()
 
@@ -264,8 +305,19 @@ class GoogleCalendarApi(private val context: Context, initialToken: String? = nu
             "11" to "#D50000",
         )
 
-        private fun parseColor(hex: String?, fallback: Int): Int =
-            runCatching { Color.parseColor(hex) }.getOrDefault(fallback)
+        /**
+         * Farbe aus "#RRGGBB" oder "#AARRGGBB" (so liefert Google sie). Bewusst ohne android.graphics.Color,
+         * damit die Umrechnung in Unit-Tests ohne Android läuft.
+         */
+        internal fun parseColor(hex: String?, fallback: Int): Int {
+            val h = hex?.trim()?.takeIf { it.startsWith("#") }?.substring(1) ?: return fallback
+            if (h.isEmpty() || !h.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return fallback
+            return when (h.length) {
+                6 -> (0xFF000000L or h.toLong(16)).toInt()
+                8 -> h.toLong(16).toInt()
+                else -> fallback
+            }
+        }
 
         /** Beginn/Ende eines "start"/"end"-Objekts in ms; ganztägig → UTC-Mitternacht. */
         private fun parseTime(o: JSONObject?): Pair<Long, Boolean>? {
@@ -304,6 +356,8 @@ class GoogleCalendarApi(private val context: Context, initialToken: String? = nu
         }
 
         fun startOf(e: JSONObject): Pair<Long, Boolean>? = parseTime(e.optJSONObject("start"))
+        /** Ursprünglicher Beginn einer Wiederholung laut Serie (auch wenn sie verschoben wurde). */
+        fun originalStartOf(e: JSONObject): Pair<Long, Boolean>? = parseTime(e.optJSONObject("originalStartTime"))
         fun endOf(e: JSONObject): Pair<Long, Boolean>? = parseTime(e.optJSONObject("end"))
     }
 }
