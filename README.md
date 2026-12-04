@@ -58,3 +58,7 @@ app/src/main/java/de/eh/kalo/
 docs/        Webseite und Datenschutzerklärung (GitHub Pages)
 signing/     Skript zum Anlegen des Signaturschlüssels
 ```
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE).
