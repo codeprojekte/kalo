@@ -1,0 +1,11 @@
+<resources>
+    <color name="widget_bg">#EB202124</color>
+    <color name="widget_text">#E8EAED</color>
+    <color name="widget_text_dim">#6B6F74</color>
+    <color name="widget_red">#F28B82</color>
+    <color name="widget_red_dim">#8A5450</color>
+    <color name="widget_kw">#80868B</color>
+    <color name="widget_header">#BDC1C6</color>
+    <color name="widget_today_bg">#8AB4F8</color>
+    <color name="widget_today_text">#202124</color>
+</resources>

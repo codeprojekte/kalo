@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Kalo</string>
+    <string name="widget_name">Monatskalender</string>
+    <string name="widget_description">Monatsansicht mit Kalenderwochen</string>
+</resources>

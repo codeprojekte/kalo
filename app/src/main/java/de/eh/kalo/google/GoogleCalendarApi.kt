@@ -1,0 +1,224 @@
+package de.eh.kalo.google
+
+import android.app.PendingIntent
+import android.content.Context
+import android.graphics.Color
+import de.eh.kalo.data.AppPrefs
+import de.eh.kalo.data.CalendarInfo
+import de.eh.kalo.data.EventInstance
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+
+/** Schmaler Client für die Google-Kalender-REST-API v3. Alle Aufrufe blockieren – nur im Hintergrund nutzen. */
+class GoogleCalendarApi(private val context: Context, initialToken: String? = null) {
+
+    /** Google verlangt eine (erneute) Bestätigung durch den Nutzer. */
+    class AuthRequired(val intent: PendingIntent?, message: String = "Google-Anmeldung erforderlich") :
+        IOException(message)
+
+    class ApiError(val code: Int, message: String) : IOException(message)
+
+    private var token: String? = initialToken
+
+    private fun token(): String {
+        token?.let { return it }
+        return when (val o = GoogleAuth.authorizeBlocking(context)) {
+            is GoogleAuth.Outcome.Token -> {
+                AppPrefs.setGoogleAuthNeeded(context, false)
+                o.accessToken.also { token = it }
+            }
+            is GoogleAuth.Outcome.NeedsUser -> {
+                AppPrefs.setGoogleAuthNeeded(context, true)
+                throw AuthRequired(o.intent)
+            }
+            is GoogleAuth.Outcome.Failed -> throw IOException(o.message)
+        }
+    }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun call(method: String, path: String, query: Map<String, String> = emptyMap(), body: JSONObject? = null): JSONObject? {
+        val qs = if (query.isEmpty()) "" else query.entries.joinToString("&", prefix = "?") { "${enc(it.key)}=${enc(it.value)}" }
+        for (attempt in 0..1) {
+            val t = token()
+            val conn = URL(BASE + path + qs).openConnection() as HttpURLConnection
+            try {
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 30_000
+                // HttpURLConnection kennt kein PATCH – Google akzeptiert dafür diesen Header.
+                if (method == "PATCH") {
+                    conn.requestMethod = "POST"
+                    conn.setRequestProperty("X-HTTP-Method-Override", "PATCH")
+                } else {
+                    conn.requestMethod = method
+                }
+                conn.setRequestProperty("Authorization", "Bearer $t")
+                conn.setRequestProperty("Accept", "application/json")
+                if (body != null) {
+                    conn.doOutput = true
+                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    conn.outputStream.use { it.write(body.toString().toByteArray()) }
+                }
+                val code = conn.responseCode
+                if (code == 401 && attempt == 0) {
+                    GoogleAuth.clearTokenBlocking(context, t)
+                    token = null
+                    continue
+                }
+                if (code == 204 || (code == 410 && method == "DELETE")) return null
+                if (code >= 400) {
+                    val err = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    val msg = runCatching { JSONObject(err).getJSONObject("error").getString("message") }.getOrNull()
+                    if (code == 401) {
+                        AppPrefs.setGoogleAuthNeeded(context, true)
+                        throw AuthRequired(null)
+                    }
+                    throw ApiError(code, "Google-API-Fehler $code${msg?.let { ": $it" } ?: ""}")
+                }
+                val text = conn.inputStream.bufferedReader().use { it.readText() }
+                return if (text.isBlank()) null else JSONObject(text)
+            } finally {
+                conn.disconnect()
+            }
+        }
+        throw AuthRequired(null)
+    }
+
+    // ---------------- Kalender ----------------
+
+    fun listCalendars(): List<CalendarInfo> {
+        val account = AppPrefs.googleAccount(context).orEmpty()
+        val result = mutableListOf<CalendarInfo>()
+        var page: String? = null
+        do {
+            val q = mutableMapOf("maxResults" to "250")
+            page?.let { q["pageToken"] = it }
+            val json = call("GET", "/users/me/calendarList", q) ?: break
+            val items = json.optJSONArray("items") ?: JSONArray()
+            for (i in 0 until items.length()) {
+                val c = items.getJSONObject(i)
+                if (c.optBoolean("deleted")) continue
+                val role = c.optString("accessRole")
+                val defaults = c.optJSONArray("defaultReminders")
+                val defaultReminder = (0 until (defaults?.length() ?: 0))
+                    .map { defaults!!.getJSONObject(it) }
+                    .filter { it.optString("method") == "popup" }
+                    .minOfOrNull { it.optInt("minutes") }
+                result += CalendarInfo(
+                    id = c.getString("id"),
+                    name = c.optString("summaryOverride").ifBlank { c.optString("summary") }.ifBlank { "(ohne Namen)" },
+                    accountName = account,
+                    accountType = CalendarInfo.GOOGLE_ACCOUNT_TYPE,
+                    color = parseColor(c.optString("backgroundColor"), DEFAULT_COLOR),
+                    writable = role == "owner" || role == "writer",
+                    isPrimary = c.optBoolean("primary"),
+                    defaultReminder = defaultReminder,
+                )
+            }
+            page = json.optString("nextPageToken").ifBlank { null }
+        } while (page != null)
+        return result.sortedWith(compareBy({ !it.isPrimary }, { !it.writable }, { it.name.lowercase() }))
+    }
+
+    // ---------------- Termine ----------------
+
+    /** Alle Vorkommen (Serien aufgelöst) zwischen [from] (inkl.) und [toExclusive]. */
+    fun listInstances(cal: CalendarInfo, from: LocalDate, toExclusive: LocalDate): List<EventInstance> {
+        val result = mutableListOf<EventInstance>()
+        var page: String? = null
+        do {
+            val q = mutableMapOf(
+                "singleEvents" to "true",
+                "showDeleted" to "false",
+                "maxResults" to "2500",
+                "timeMin" to from.minusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toString(),
+                "timeMax" to toExclusive.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toString(),
+            )
+            page?.let { q["pageToken"] = it }
+            val json = call("GET", "/calendars/${enc(cal.id)}/events", q) ?: break
+            val items = json.optJSONArray("items") ?: JSONArray()
+            for (i in 0 until items.length()) parseInstance(cal, items.getJSONObject(i))?.let { result += it }
+            page = json.optString("nextPageToken").ifBlank { null }
+        } while (page != null)
+        return result
+    }
+
+    fun getEvent(calendarId: String, eventId: String): JSONObject =
+        call("GET", "/calendars/${enc(calendarId)}/events/${enc(eventId)}") ?: throw ApiError(404, "Termin nicht gefunden")
+
+    fun insertEvent(calendarId: String, body: JSONObject): JSONObject =
+        call("POST", "/calendars/${enc(calendarId)}/events", body = body) ?: throw ApiError(500, "Leere Antwort")
+
+    fun patchEvent(calendarId: String, eventId: String, body: JSONObject): JSONObject =
+        call("PATCH", "/calendars/${enc(calendarId)}/events/${enc(eventId)}", body = body)
+            ?: throw ApiError(500, "Leere Antwort")
+
+    fun deleteEvent(calendarId: String, eventId: String) {
+        try {
+            call("DELETE", "/calendars/${enc(calendarId)}/events/${enc(eventId)}")
+        } catch (e: ApiError) {
+            if (e.code != 404) throw e // schon weg – auch gut
+        }
+    }
+
+    companion object {
+        private const val BASE = "https://www.googleapis.com/calendar/v3"
+        private const val DEFAULT_COLOR = 0xFF039BE5.toInt()
+
+        /** Termin-Farben von Google (colorId 1–11). */
+        private val EVENT_COLORS = mapOf(
+            "1" to "#7986CB", "2" to "#33B679", "3" to "#8E24AA", "4" to "#E67C73", "5" to "#F6BF26",
+            "6" to "#F4511E", "7" to "#039BE5", "8" to "#616161", "9" to "#3F51B5", "10" to "#0B8043",
+            "11" to "#D50000",
+        )
+
+        private fun parseColor(hex: String?, fallback: Int): Int =
+            runCatching { Color.parseColor(hex) }.getOrDefault(fallback)
+
+        /** Beginn/Ende eines "start"/"end"-Objekts in ms; ganztägig → UTC-Mitternacht. */
+        private fun parseTime(o: JSONObject?): Pair<Long, Boolean>? {
+            if (o == null) return null
+            o.optString("date").takeIf { it.isNotBlank() }?.let {
+                return LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() to true
+            }
+            o.optString("dateTime").takeIf { it.isNotBlank() }?.let {
+                return OffsetDateTime.parse(it).toInstant().toEpochMilli() to false
+            }
+            return null
+        }
+
+        fun parseInstance(cal: CalendarInfo, e: JSONObject): EventInstance? {
+            if (e.optString("status") == "cancelled") return null
+            val attendees = e.optJSONArray("attendees")
+            if (attendees != null) {
+                for (i in 0 until attendees.length()) {
+                    val a = attendees.getJSONObject(i)
+                    if (a.optBoolean("self") && a.optString("responseStatus") == "declined") return null
+                }
+            }
+            val (begin, allDay) = parseTime(e.optJSONObject("start")) ?: return null
+            val end = parseTime(e.optJSONObject("end"))?.first ?: begin
+            return EventInstance(
+                eventId = e.getString("id"),
+                title = e.optString("summary").ifBlank { "(ohne Titel)" },
+                begin = begin,
+                end = maxOf(begin, end),
+                allDay = allDay,
+                calendarId = cal.id,
+                color = EVENT_COLORS[e.optString("colorId")]?.let { parseColor(it, cal.color) } ?: cal.color,
+                location = e.optString("location").ifBlank { null },
+                webLink = e.optString("htmlLink").ifBlank { null },
+            )
+        }
+
+        fun startOf(e: JSONObject): Pair<Long, Boolean>? = parseTime(e.optJSONObject("start"))
+        fun endOf(e: JSONObject): Pair<Long, Boolean>? = parseTime(e.optJSONObject("end"))
+    }
+}
