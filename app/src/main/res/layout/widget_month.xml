@@ -45,20 +45,21 @@
             android:textStyle="bold" />
 
         <ImageView
+            android:id="@+id/btn_next"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:contentDescription="Nächster Monat"
+            android:layout_marginEnd="8dp"
+            android:padding="4dp"
+            android:src="@drawable/ic_chevron_right" />
+
+        <ImageView
             android:id="@+id/btn_today"
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:contentDescription="Heute"
             android:padding="6dp"
             android:src="@drawable/ic_today" />
-
-        <ImageView
-            android:id="@+id/btn_next"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:contentDescription="Nächster Monat"
-            android:padding="4dp"
-            android:src="@drawable/ic_chevron_right" />
 
         <ImageView
             android:id="@+id/btn_settings"
@@ -84,14 +85,14 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
-        <TextView style="@style/WidgetHeaderCell" android:layout_weight="0.8" android:textColor="@color/widget_kw" android:text="KW" />
+        <TextView style="@style/WidgetHeaderCell" android:layout_weight="0.8" android:textColor="@color/widget_kw" android:textStyle="bold" android:text="KW" />
         <TextView style="@style/WidgetHeaderCell" android:text="Mo" />
         <TextView style="@style/WidgetHeaderCell" android:text="Di" />
         <TextView style="@style/WidgetHeaderCell" android:text="Mi" />
         <TextView style="@style/WidgetHeaderCell" android:text="Do" />
         <TextView style="@style/WidgetHeaderCell" android:text="Fr" />
-        <TextView style="@style/WidgetHeaderCell" android:background="@drawable/widget_weekend_bg" android:text="Sa" />
-        <TextView style="@style/WidgetHeaderCell" android:background="@drawable/widget_weekend_bg" android:text="So" />
+        <TextView style="@style/WidgetHeaderCell" android:background="@drawable/widget_weekend_bg" android:textColor="@color/widget_red" android:text="Sa" />
+        <TextView style="@style/WidgetHeaderCell" android:background="@drawable/widget_weekend_bg" android:textColor="@color/widget_red" android:text="So" />
     </LinearLayout>
 
     <LinearLayout

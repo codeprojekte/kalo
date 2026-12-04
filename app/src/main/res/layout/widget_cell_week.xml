@@ -6,4 +6,4 @@
     android:layout_weight="0.8"
     android:gravity="center"
     android:textColor="@color/widget_kw"
-    android:textSize="11sp" />
+    android:textSize="12sp" />
