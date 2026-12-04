@@ -12,6 +12,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -150,6 +151,28 @@ class GoogleCalendarApi(private val context: Context, initialToken: String? = nu
         return result
     }
 
+    /**
+     * Die Wiederholungen einer Serie als Rohdaten, optional begrenzt auf [timeMin, timeMax).
+     * [showDeleted]: auch einzeln gelöschte Wiederholungen liefern (Status "cancelled").
+     */
+    fun listSeriesInstances(
+        calendarId: String, seriesId: String, timeMin: Instant? = null, timeMax: Instant? = null, showDeleted: Boolean = false,
+    ): List<JSONObject> {
+        val result = mutableListOf<JSONObject>()
+        var page: String? = null
+        do {
+            val q = mutableMapOf("maxResults" to "2500", "showDeleted" to showDeleted.toString())
+            timeMin?.let { q["timeMin"] = it.toString() }
+            timeMax?.let { q["timeMax"] = it.toString() }
+            page?.let { q["pageToken"] = it }
+            val json = call("GET", "/calendars/${enc(calendarId)}/events/${enc(seriesId)}/instances", q) ?: break
+            val items = json.optJSONArray("items") ?: JSONArray()
+            for (i in 0 until items.length()) result += items.getJSONObject(i)
+            page = json.optString("nextPageToken").ifBlank { null }
+        } while (page != null)
+        return result
+    }
+
     fun getEvent(calendarId: String, eventId: String): JSONObject =
         call("GET", "/calendars/${enc(calendarId)}/events/${enc(eventId)}") ?: throw ApiError(404, "Termin nicht gefunden")
 
@@ -219,6 +242,8 @@ class GoogleCalendarApi(private val context: Context, initialToken: String? = nu
         }
 
         fun startOf(e: JSONObject): Pair<Long, Boolean>? = parseTime(e.optJSONObject("start"))
+        /** Ursprünglicher Beginn einer Wiederholung laut Serie (auch wenn sie verschoben wurde). */
+        fun originalStartOf(e: JSONObject): Pair<Long, Boolean>? = parseTime(e.optJSONObject("originalStartTime"))
         fun endOf(e: JSONObject): Pair<Long, Boolean>? = parseTime(e.optJSONObject("end"))
     }
 }
