@@ -1,9 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- Hintergrund als eigenes Bild, damit die Deckkraft per setImageAlpha einstellbar ist. -->
+    <ImageView
+        android:id="@+id/widget_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_bg" />
+
+<LinearLayout
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg"
     android:orientation="vertical"
     android:padding="8dp">
 
@@ -21,16 +33,35 @@
             android:padding="4dp"
             android:src="@drawable/ic_chevron_left" />
 
-        <TextView
-            android:id="@+id/widget_title"
+        <!-- Freie Fläche links/rechts vom Monat öffnet die App, der Text selbst die Monatsauswahl. -->
+        <FrameLayout
+            android:id="@+id/title_area"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:text="Dezember 2026"
-            android:textColor="@color/widget_text"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:layout_height="32dp"
+            android:layout_weight="1">
+
+            <TextView
+                android:id="@+id/widget_title"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:text="Dez 2026"
+                android:textColor="@color/widget_text"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+        </FrameLayout>
+
+        <ImageView
+            android:id="@+id/btn_next"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:contentDescription="Nächster Monat"
+            android:layout_marginEnd="8dp"
+            android:padding="4dp"
+            android:src="@drawable/ic_chevron_right" />
 
         <ImageView
             android:id="@+id/btn_today"
@@ -41,15 +72,15 @@
             android:src="@drawable/ic_today" />
 
         <ImageView
-            android:id="@+id/btn_next"
+            android:id="@+id/btn_settings"
             android:layout_width="32dp"
             android:layout_height="32dp"
-            android:contentDescription="Nächster Monat"
-            android:padding="4dp"
-            android:src="@drawable/ic_chevron_right" />
+            android:contentDescription="Widget-Einstellungen"
+            android:padding="7dp"
+            android:src="@drawable/ic_settings" />
     </LinearLayout>
 
-    <TextView
+            <TextView
         android:id="@+id/widget_hint"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -63,17 +94,15 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingTop="2dp"
-        android:paddingBottom="2dp">
-        <TextView style="@style/WidgetHeaderCell" android:layout_weight="0.8" android:textColor="@color/widget_kw" android:text="KW" />
+        android:orientation="horizontal">
+        <TextView style="@style/WidgetHeaderCell" android:layout_weight="0.8" android:textColor="@color/widget_kw" android:textStyle="bold" android:text="KW" />
         <TextView style="@style/WidgetHeaderCell" android:text="Mo" />
         <TextView style="@style/WidgetHeaderCell" android:text="Di" />
         <TextView style="@style/WidgetHeaderCell" android:text="Mi" />
         <TextView style="@style/WidgetHeaderCell" android:text="Do" />
         <TextView style="@style/WidgetHeaderCell" android:text="Fr" />
-        <TextView style="@style/WidgetHeaderCell" android:text="Sa" />
-        <TextView style="@style/WidgetHeaderCell" android:textColor="@color/widget_red" android:text="So" />
+        <TextView style="@style/WidgetHeaderCell" android:background="@drawable/widget_weekend_bg" android:textColor="@color/widget_red" android:text="Sa" />
+        <TextView style="@style/WidgetHeaderCell" android:background="@drawable/widget_weekend_bg" android:textColor="@color/widget_red" android:text="So" />
     </LinearLayout>
 
     <LinearLayout
@@ -118,3 +147,4 @@
         android:layout_weight="1"
         android:orientation="horizontal" />
 </LinearLayout>
+</FrameLayout>

@@ -29,6 +29,22 @@
             </intent-filter>
         </activity>
 
+        <!-- Vom Zahnrad im Widget geöffnet; eigene Task, damit die App nicht mit aufgeht. -->
+        <activity
+            android:name=".widget.WidgetSettingsActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Kalo.WidgetSettings" />
+
+        <!-- Vom Monatsnamen im Widget geöffnet: Monat/Jahr schnell wählen. -->
+        <activity
+            android:name=".widget.MonthPickerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Kalo.WidgetPicker" />
+
         <receiver
             android:name=".widget.MonthWidgetProvider"
             android:exported="true"

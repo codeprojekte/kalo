@@ -41,6 +41,15 @@ object AppPrefs {
 
     // ---------------- Widget ----------------
 
+    /** Deckkraft des Widget-Hintergrunds in Prozent (0 = durchsichtig, 100 = deckend); gilt für alle Widgets. */
+    fun widgetOpacity(ctx: Context): Int = prefs(ctx).getInt("widget_opacity", 95).coerceIn(0, 100)
+    fun setWidgetOpacity(ctx: Context, percent: Int) =
+        prefs(ctx).edit().putInt("widget_opacity", percent.coerceIn(0, 100)).apply()
+
+    /** Farbe des Terminbalkens im Widget (ARGB); 0 = wie die Schrift. */
+    fun widgetBarColor(ctx: Context): Int = prefs(ctx).getInt("widget_bar_color", 0)
+    fun setWidgetBarColor(ctx: Context, color: Int) = prefs(ctx).edit().putInt("widget_bar_color", color).apply()
+
     fun widgetMonthOffset(ctx: Context, widgetId: Int): Int = prefs(ctx).getInt("widget_offset_$widgetId", 0)
     fun setWidgetMonthOffset(ctx: Context, widgetId: Int, offset: Int) =
         prefs(ctx).edit().putInt("widget_offset_$widgetId", offset).apply()
