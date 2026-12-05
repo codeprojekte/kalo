@@ -204,6 +204,14 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Aufruf aus dem Widget: nur den Monat zeigen, keine Tagesübersicht. */
+    fun openMonth(target: YearMonth) {
+        screen = Screen.Month
+        form = null
+        dayOpen = false
+        goToMonth(target)
+    }
+
     /** Aufruf aus dem Widget: direkt zu einem Tag springen. */
     fun openDate(date: LocalDate) {
         screen = Screen.Month

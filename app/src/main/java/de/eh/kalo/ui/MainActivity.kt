@@ -55,12 +55,18 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         val date = intent?.getStringExtra(EXTRA_DATE)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        if (date != null) vm.openDate(date)
+        val month = intent?.getStringExtra(EXTRA_MONTH)?.let { runCatching { java.time.YearMonth.parse(it) }.getOrNull() }
+        when {
+            date != null -> vm.openDate(date)
+            month != null -> vm.openMonth(month)
+        }
     }
 
     companion object {
         const val ACTION_OPEN_DAY = "de.eh.kalo.OPEN_DAY"
         const val EXTRA_DATE = "date"
+        /** Nur den Monat zeigen, ohne einen Tag zu öffnen (freie Fläche neben dem Monat im Widget). */
+        const val EXTRA_MONTH = "month"
     }
 }
 

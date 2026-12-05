@@ -64,7 +64,7 @@ object WidgetRenderer {
         rv.setOnClickPendingIntent(R.id.btn_next, actionIntent(context, widgetId, MonthWidgetProvider.ACTION_NEXT))
         rv.setOnClickPendingIntent(R.id.btn_today, actionIntent(context, widgetId, MonthWidgetProvider.ACTION_TODAY))
         rv.setOnClickPendingIntent(R.id.btn_settings, settingsIntent(context))
-        val openMonth = openAppIntent(context, if (month == YearMonth.from(today)) today else month.atDay(1))
+        val openMonth = openMonthIntent(context, month)
         rv.setOnClickPendingIntent(R.id.widget_title, pickerIntent(context, widgetId))
         rv.setOnClickPendingIntent(R.id.title_area, openMonth)
         rv.setOnClickPendingIntent(R.id.widget_hint, openMonth)
@@ -144,6 +144,17 @@ object WidgetRenderer {
             .setData(Uri.parse("kalo://widget/$widgetId/$action"))
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
         return PendingIntent.getBroadcast(
+            context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
+    private fun openMonthIntent(context: Context, month: YearMonth): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(MainActivity.ACTION_OPEN_DAY)
+            .setData(Uri.parse("kalo://month/$month"))
+            .putExtra(MainActivity.EXTRA_MONTH, month.toString())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return PendingIntent.getActivity(
             context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }

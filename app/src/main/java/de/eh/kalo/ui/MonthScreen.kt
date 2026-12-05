@@ -145,6 +145,7 @@ fun MonthScreen(vm: CalendarViewModel) {
                 eventsByDay = vm.eventsByDay,
                 onSelect = { vm.select(it); vm.dayOpen = true },
                 onSwipe = vm::shiftMonth,
+                showSelection = vm.dayOpen,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -188,6 +189,7 @@ private fun MonthGrid(
     eventsByDay: Map<LocalDate, List<EventInstance>>,
     onSelect: (LocalDate) -> Unit,
     onSwipe: (Int) -> Unit,
+    showSelection: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val red = redColor()
@@ -257,7 +259,7 @@ private fun MonthGrid(
                         day = day,
                         inMonth = YearMonth.from(day) == month,
                         isToday = day == today,
-                        isSelected = day == selected,
+                        isSelected = showSelection && day == selected,
                         isWeekend = day.dayOfWeek == DayOfWeek.SATURDAY || day.dayOfWeek == DayOfWeek.SUNDAY,
                         events = eventsByDay[day].orEmpty(),
                         weekendTint = weekend,
@@ -300,6 +302,7 @@ private fun DayCell(
             .clip(shape)
             .background(scheme.surfaceContainerLow)
             .then(if (isWeekend) Modifier.background(weekendTint) else Modifier)
+            // Ausgewählter Tag ist nur markiert, solange seine Tagesübersicht offen ist.
             .then(if (isSelected && !isToday) Modifier.border(1.5.dp, scheme.primary, shape) else Modifier)
             .clickable(onClick = onClick)
             .alpha(if (inMonth) 1f else 0.45f),

@@ -171,7 +171,7 @@ private fun SyncSection(vm: CalendarViewModel) {
         ModeOption(
             selected = vm.syncMode == SyncMode.DEVICE,
             enabled = !vm.busy,
-            title = "Über das Android-Konto (Weg 2)",
+            title = "Über das Android-Konto",
             text = "Android gleicht die Kalender mit dem Google-Konto dieses Geräts ab. Keine eigene " +
                 "Anmeldung nötig, Änderungen kommen meist innerhalb von Sekunden.",
             onClick = vm::useDeviceSync,
@@ -179,7 +179,7 @@ private fun SyncSection(vm: CalendarViewModel) {
         ModeOption(
             selected = vm.syncMode == SyncMode.GOOGLE_API,
             enabled = !vm.busy,
-            title = "Direkt mit Google (Weg 1)",
+            title = "Direkt mit Google",
             text = "Die App spricht selbst mit der Google-Kalender-API – nach einmaliger Anmeldung, " +
                 "unabhängig vom Gerätekonto. Änderungen von außen kommen beim Öffnen der App und etwa " +
                 "alle 30 Minuten im Hintergrund.",
