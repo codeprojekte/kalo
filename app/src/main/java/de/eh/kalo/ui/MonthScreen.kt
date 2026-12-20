@@ -11,6 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.border
@@ -178,6 +181,13 @@ fun MonthScreen(vm: CalendarViewModel) {
 
 private val chipHeight = 16.dp
 private val cellNumberArea = 26.dp
+
+// Tageszahl ohne zusätzlichen Zeilenabstand, damit sie im Heute-Kreis genau mittig sitzt.
+private val dayNumberStyle = TextStyle(
+    lineHeight = 13.sp,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+)
 private val chipGap = 2.dp
 
 /** Monatsraster wie im Google Kalender: jede Zelle zeigt die Termine des Tages als kleine farbige Streifen. */
@@ -312,9 +322,11 @@ private fun DayCell(
         val shown = if (chips.size > room) (room - 1).coerceAtLeast(0) else chips.size
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.height(numberArea), contentAlignment = Alignment.Center) {
+                // 24 dp Kreis in der 26 dp hohen Zahlenzeile. Die Zeilenhöhe der Zahl wird auf die
+                // Schriftgröße gekürzt (ohne Font-Padding), sonst rutscht sie im Kreis nach unten.
                 Box(
                     Modifier
-                        .size(22.dp)
+                        .size(24.dp)
                         .clip(CircleShape)
                         .then(if (isToday) Modifier.background(scheme.primary) else Modifier),
                     contentAlignment = Alignment.Center,
@@ -323,6 +335,7 @@ private fun DayCell(
                         day.dayOfMonth.toString(),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
+                        style = dayNumberStyle,
                         color = when {
                             isToday -> scheme.onPrimary
                             holiday != null -> red
